@@ -1,0 +1,178 @@
+{
+  "src/utils/tokens.ts": {
+    "before": "c2073d5816ebb46826d21f33172a762e5292850d89b4024227447b887ab2964e",
+    "after": "e98299ea0dfe18f159ccb9e32006b1a103d9b6577cf02db8a48e83ce3b2bb995",
+    "edits": [
+      [
+        "    };\n  };\n  const representedToolCallIds = new Set<string>();\n\n  const processValue = (value: unknown, path: string): void => {\n    if (value != null && typeof value === 'object' && isProxy(value)) {\n",
+        "    };\n  };\n  const representedToolCallIds = new Set<string>();\n  const representedReasoning = new Set<string>();\n\n  const processValue = (value: unknown, path: string): void => {\n    if (value != null && typeof value === 'object' && isProxy(value)) {\n"
+      ],
+      [
+        "        }\n\n        const nestedValue = item[item.type];\n        if (nestedValue == null) {\n          numTokens += getBoundedStructuredTokenCount(item, countText);\n          continue;\n",
+        "        }\n\n        const nestedValue = item[item.type];\n        if (\n          ['thinking', 'reasoning_content', 'reasoning'].includes(item.type) &&\n          typeof nestedValue === 'string'\n        ) {\n          representedReasoning.add(nestedValue);\n        }\n        if (nestedValue == null) {\n          numTokens += getBoundedStructuredTokenCount(item, countText);\n          continue;\n"
+      ],
+      [
+        "  ensureSafeTokenMeasurement(numTokens, 'content');\n  const messageRole = (message as BaseMessage & { role?: unknown }).role;\n  if (messageType === 'ai' || messageRole === 'assistant') {\n    const toolCalls = (message as AIMessage).tool_calls ?? [];\n    if (isProxy(toolCalls)) {\n      throw new UnsafeTokenMeasurementError({\n",
+        "  ensureSafeTokenMeasurement(numTokens, 'content');\n  const messageRole = (message as BaseMessage & { role?: unknown }).role;\n  if (messageType === 'ai' || messageRole === 'assistant') {\n    // OpenAI-compatible tool episodes replay thinking outside content. Count\n    // that wire-visible text too, without charging duplicate aliases/blocks.\n    if (additionalKwargs != null) {\n      for (const key of ['reasoning_content', 'reasoning']) {\n        const reasoning = readTokenMetadataProperty(\n          additionalKwargs,\n          key,\n          `additional_kwargs.${key}`\n        );\n        if (\n          typeof reasoning === 'string' &&\n          reasoning.length > 0 &&\n          !representedReasoning.has(reasoning)\n        ) {\n          numTokens += countText(reasoning);\n          representedReasoning.add(reasoning);\n        }\n      }\n    }\n    const toolCalls = (message as AIMessage).tool_calls ?? [];\n    if (isProxy(toolCalls)) {\n      throw new UnsafeTokenMeasurementError({\n"
+      ]
+    ]
+  },
+  "src/messages/prune.ts": {
+    "before": "88bb120616bad3e1573c42c5e2878e04f55d1b2628d6a76c756f235f481ced09",
+    "after": "4c16cadc878a9e7cf8f370dfdb777d14d1756c544e5ebf9dc6954d7470847b96",
+    "edits": [
+      [
+        "/** Default fraction of the token budget reserved as headroom (5 %). */\nexport const DEFAULT_RESERVE_RATIO = 0.05;\n\n/** Provider framing reserved for the assistant reply label. */\nexport const REPLY_PRIMER_TOKENS = 3;\n\n",
+        "/** Default fraction of the token budget reserved as headroom (5 %). */\nexport const DEFAULT_RESERVE_RATIO = 0.05;\n\nfunction getCompletionReserve(tokens: number | undefined): number {\n  return typeof tokens === 'number' && Number.isFinite(tokens) && tokens > 0\n    ? Math.ceil(tokens)\n    : 0;\n}\n\n/** Provider framing reserved for the assistant reply label. */\nexport const REPLY_PRIMER_TOKENS = 3;\n\n"
+      ],
+      [
+        "export type PruneMessagesFactoryParams = {\n  provider?: ProviderName;\n  maxTokens: number;\n  /** Per-tool-result character cap applied while reconciling cached counts. */\n  maxToolResultChars?: number;\n  startIndex: number;\n",
+        "export type PruneMessagesFactoryParams = {\n  provider?: ProviderName;\n  maxTokens: number;\n  /** Configured completion allowance shares the provider's context window. */\n  completionTokens?: number;\n  /** Per-tool-result character cap applied while reconciling cached counts. */\n  maxToolResultChars?: number;\n  startIndex: number;\n"
+      ],
+      [
+        "        factoryParams.getInstructionTokens?.() ?? 0;\n      const emptyReserveRatio =\n        factoryParams.reserveRatio ?? DEFAULT_RESERVE_RATIO;\n      const emptyBudget =\n        factoryParams.maxTokens -\n        (emptyReserveRatio > 0 && emptyReserveRatio < 1\n          ? Math.round(factoryParams.maxTokens * emptyReserveRatio)\n          : 0);\n      const emptyReplyPrimerTokens = Math.round(\n        REPLY_PRIMER_TOKENS * calibrationRatio\n      );\n",
+        "        factoryParams.getInstructionTokens?.() ?? 0;\n      const emptyReserveRatio =\n        factoryParams.reserveRatio ?? DEFAULT_RESERVE_RATIO;\n      const emptyBudget = Math.max(\n        0,\n        factoryParams.maxTokens -\n          Math.max(\n            emptyReserveRatio > 0 && emptyReserveRatio < 1\n              ? Math.round(factoryParams.maxTokens * emptyReserveRatio)\n              : 0,\n            getCompletionReserve(factoryParams.completionTokens)\n          )\n      );\n      const emptyReplyPrimerTokens = Math.round(\n        REPLY_PRIMER_TOKENS * calibrationRatio\n      );\n"
+      ],
+      [
+        "        : estimatedInstructionTokens;\n\n    const reserveRatio = factoryParams.reserveRatio ?? DEFAULT_RESERVE_RATIO;\n    const reserveTokens =\n      reserveRatio > 0 && reserveRatio < 1\n        ? Math.round(factoryParams.maxTokens * reserveRatio)\n        : 0;\n    const pruningBudget = factoryParams.maxTokens - reserveTokens;\n\n    const effectiveMaxTokens = Math.max(\n      0,\n",
+        "        : estimatedInstructionTokens;\n\n    const reserveRatio = factoryParams.reserveRatio ?? DEFAULT_RESERVE_RATIO;\n    const reserveTokens = Math.max(\n      reserveRatio > 0 && reserveRatio < 1\n        ? Math.round(factoryParams.maxTokens * reserveRatio)\n        : 0,\n      getCompletionReserve(factoryParams.completionTokens)\n    );\n    const pruningBudget = Math.max(0, factoryParams.maxTokens - reserveTokens);\n\n    const effectiveMaxTokens = Math.max(\n      0,\n"
+      ]
+    ]
+  },
+  "src/graphs/Graph.ts": {
+    "before": "20234634b61f408930b3bfc80074d2f17bc720cef3d640881baa0c31883201bf",
+    "after": "6e0af34ccd2afd4206e169e8e27fab26ff85d7397901ada7db192b264958f8d1",
+    "edits": [
+      [
+        "          provider: agentContext.provider,\n          tokenCounter: agentContext.tokenCounter,\n          maxTokens: agentContext.maxContextTokens,\n          maxToolResultChars: agentContext.maxToolResultChars,\n          thinkingEnabled: isThinkingEnabled(\n            agentContext.provider,\n",
+        "          provider: agentContext.provider,\n          tokenCounter: agentContext.tokenCounter,\n          maxTokens: agentContext.maxContextTokens,\n          completionTokens: getConfiguredCompletionTokens(\n            agentContext.provider,\n            agentContext.clientOptions\n          ),\n          maxToolResultChars: agentContext.maxToolResultChars,\n          thinkingEnabled: isThinkingEnabled(\n            agentContext.provider,\n"
+      ]
+    ]
+  },
+  "dist/cjs/utils/tokens.cjs": {
+    "before": "a1c06cd03d7c4d706f26f0de0d3624ed34ff82be63e387f7a1d029747396a348",
+    "after": "06cb64983555710feeb9df4d12f880146f50851201a0b3814351ed181de38fc2",
+    "edits": [
+      [
+        "\t\tpath: \"message\"\n\t});\n\tconst representedToolCallIds = /* @__PURE__ */ new Set();\n\tconst processValue = (value, path) => {\n\t\tif (value != null && typeof value === \"object\" && (0, node_util_types.isProxy)(value)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"content_proxy\",\n",
+        "\t\tpath: \"message\"\n\t});\n\tconst representedToolCallIds = /* @__PURE__ */ new Set();\n\tconst representedReasoning = new Set();\n\tconst processValue = (value, path) => {\n\t\tif (value != null && typeof value === \"object\" && (0, node_util_types.isProxy)(value)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"content_proxy\",\n"
+      ],
+      [
+        "\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tconst nestedValue = item[item.type];\n\t\t\tif (nestedValue == null) {\n\t\t\t\tnumTokens += getBoundedStructuredTokenCount(item, countText);\n\t\t\t\tcontinue;\n",
+        "\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tconst nestedValue = item[item.type];\n\t\t\tif ([\"thinking\", \"reasoning_content\", \"reasoning\"].includes(item.type) && typeof nestedValue === \"string\") representedReasoning.add(nestedValue);\n\t\t\tif (nestedValue == null) {\n\t\t\t\tnumTokens += getBoundedStructuredTokenCount(item, countText);\n\t\t\t\tcontinue;\n"
+      ],
+      [
+        "\tensureSafeTokenMeasurement(numTokens, \"content\");\n\tconst messageRole = message.role;\n\tif (messageType === \"ai\" || messageRole === \"assistant\") {\n\t\tconst toolCalls = message.tool_calls ?? [];\n\t\tif ((0, node_util_types.isProxy)(toolCalls)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"metadata_proxy\",\n",
+        "\tensureSafeTokenMeasurement(numTokens, \"content\");\n\tconst messageRole = message.role;\n\tif (messageType === \"ai\" || messageRole === \"assistant\") {\n        if (additionalKwargs != null) {\n            for (const key of [\"reasoning_content\", \"reasoning\"]) {\n                const reasoning = readTokenMetadataProperty(additionalKwargs, key, `additional_kwargs.${key}`);\n                if (typeof reasoning === \"string\" && reasoning.length > 0 && !representedReasoning.has(reasoning)) {\n                    numTokens += countText(reasoning);\n                    representedReasoning.add(reasoning);\n                }\n            }\n        }\n\t\tconst toolCalls = message.tool_calls ?? [];\n\t\tif ((0, node_util_types.isProxy)(toolCalls)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"metadata_proxy\",\n"
+      ],
+      [
+        "exports.getTokenCountForMessage = getTokenCountForMessage;\nexports.hasUnsafeStructuredSerialization = hasUnsafeStructuredSerialization;\nexports.readTokenMetadataProperty = readTokenMetadataProperty;\n\n//# sourceMappingURL=tokens.cjs.map",
+        "exports.getTokenCountForMessage = getTokenCountForMessage;\nexports.hasUnsafeStructuredSerialization = hasUnsafeStructuredSerialization;\nexports.readTokenMetadataProperty = readTokenMetadataProperty;\n"
+      ]
+    ]
+  },
+  "dist/cjs/messages/prune.cjs": {
+    "before": "a93a0e361416973c9be56694806880e2fe296465e603e20ed162234314958ee6",
+    "after": "fd9ce2dfdd5ffd1cc9107fc11d7ddd95cb72404fd3ab46e9ccee9e741519efc3",
+    "edits": [
+      [
+        "\tfor (let index = 0; index < prefixLength; index++) target[index] = prefix[index];\n}\nconst DEFAULT_RESERVE_RATIO = .05;\nconst REPLY_PRIMER_TOKENS = 3;\nconst ORIGINAL_CONTENT_MAX_CHARS = 2e6;\nfunction enforceOriginalContentCap(map) {\n",
+        "\tfor (let index = 0; index < prefixLength; index++) target[index] = prefix[index];\n}\nconst DEFAULT_RESERVE_RATIO = .05;\nfunction getCompletionReserve(tokens) {\n    return typeof tokens === \"number\" && Number.isFinite(tokens) && tokens > 0 ? Math.ceil(tokens) : 0;\n}\nconst REPLY_PRIMER_TOKENS = 3;\nconst ORIGINAL_CONTENT_MAX_CHARS = 2e6;\nfunction enforceOriginalContentCap(map) {\n"
+      ],
+      [
+        "\t\tif (params.messages.length === 0) {\n\t\t\tconst emptyInstructionTokens = factoryParams.getInstructionTokens?.() ?? 0;\n\t\t\tconst emptyReserveRatio = factoryParams.reserveRatio ?? .05;\n\t\t\tconst emptyBudget = factoryParams.maxTokens - (emptyReserveRatio > 0 && emptyReserveRatio < 1 ? Math.round(factoryParams.maxTokens * emptyReserveRatio) : 0);\n\t\t\tconst emptyReplyPrimerTokens = Math.round(3 * calibrationRatio);\n\t\t\treturn {\n\t\t\t\tcontext: [],\n",
+        "\t\tif (params.messages.length === 0) {\n\t\t\tconst emptyInstructionTokens = factoryParams.getInstructionTokens?.() ?? 0;\n\t\t\tconst emptyReserveRatio = factoryParams.reserveRatio ?? .05;\n\t\t\tconst emptyBudget = Math.max(0, factoryParams.maxTokens - Math.max(emptyReserveRatio > 0 && emptyReserveRatio < 1 ? Math.round(factoryParams.maxTokens * emptyReserveRatio) : 0, getCompletionReserve(factoryParams.completionTokens)));\n\t\t\tconst emptyReplyPrimerTokens = Math.round(3 * calibrationRatio);\n\t\t\treturn {\n\t\t\t\tcontext: [],\n"
+      ],
+      [
+        "\t\tconst estimateStable = bestInstructionEstimate != null && bestInstructionEstimate > 0 && Math.abs(estimatedInstructionTokens - bestInstructionEstimate) / bestInstructionEstimate < .1;\n\t\tconst currentInstructionTokens = bestInstructionOverhead != null && bestInstructionOverhead <= estimatedInstructionTokens && estimateStable ? bestInstructionOverhead : estimatedInstructionTokens;\n\t\tconst reserveRatio = factoryParams.reserveRatio ?? .05;\n\t\tconst reserveTokens = reserveRatio > 0 && reserveRatio < 1 ? Math.round(factoryParams.maxTokens * reserveRatio) : 0;\n\t\tconst pruningBudget = factoryParams.maxTokens - reserveTokens;\n\t\tconst effectiveMaxTokens = Math.max(0, pruningBudget - currentInstructionTokens);\n\t\tlet calibratedTotalTokens = Math.round(totalTokens * calibrationRatio);\n\t\tif (effectiveMaxTokens === 0 && factoryParams.summarizationEnabled === true && params.messages.length > 0) {\n",
+        "\t\tconst estimateStable = bestInstructionEstimate != null && bestInstructionEstimate > 0 && Math.abs(estimatedInstructionTokens - bestInstructionEstimate) / bestInstructionEstimate < .1;\n\t\tconst currentInstructionTokens = bestInstructionOverhead != null && bestInstructionOverhead <= estimatedInstructionTokens && estimateStable ? bestInstructionOverhead : estimatedInstructionTokens;\n\t\tconst reserveRatio = factoryParams.reserveRatio ?? .05;\n\t\tconst reserveTokens = Math.max(reserveRatio > 0 && reserveRatio < 1 ? Math.round(factoryParams.maxTokens * reserveRatio) : 0, getCompletionReserve(factoryParams.completionTokens));\n\t\tconst pruningBudget = Math.max(0, factoryParams.maxTokens - reserveTokens);\n\t\tconst effectiveMaxTokens = Math.max(0, pruningBudget - currentInstructionTokens);\n\t\tlet calibratedTotalTokens = Math.round(totalTokens * calibrationRatio);\n\t\tif (effectiveMaxTokens === 0 && factoryParams.summarizationEnabled === true && params.messages.length > 0) {\n"
+      ],
+      [
+        "exports.repairOrphanedToolMessages = repairOrphanedToolMessages;\nexports.sanitizeOrphanToolBlocks = sanitizeOrphanToolBlocks;\nexports.serializeToolCallInput = serializeToolCallInput;\n\n//# sourceMappingURL=prune.cjs.map",
+        "exports.repairOrphanedToolMessages = repairOrphanedToolMessages;\nexports.sanitizeOrphanToolBlocks = sanitizeOrphanToolBlocks;\nexports.serializeToolCallInput = serializeToolCallInput;\n"
+      ]
+    ]
+  },
+  "dist/cjs/graphs/Graph.cjs": {
+    "before": "8d1adfa2b2f588c9511d89b53d243bd52da0475f32861a04d49fa4d463026d70",
+    "after": "05c0611415d8e7ee717b560cdec1d7ec2f3b05cecc0d9e403ff2dc624f7228a4",
+    "edits": [
+      [
+        "\t\t\t\tprovider: agentContext.provider,\n\t\t\t\ttokenCounter: agentContext.tokenCounter,\n\t\t\t\tmaxTokens: agentContext.maxContextTokens,\n\t\t\t\tmaxToolResultChars: agentContext.maxToolResultChars,\n\t\t\t\tthinkingEnabled: require_request.isThinkingEnabled(agentContext.provider, agentContext.clientOptions),\n\t\t\t\tindexTokenCountMap: agentContext.indexTokenCountMap,\n",
+        "\t\t\t\tprovider: agentContext.provider,\n\t\t\t\ttokenCounter: agentContext.tokenCounter,\n\t\t\t\tmaxTokens: agentContext.maxContextTokens,\n                completionTokens: require_request.getConfiguredCompletionTokens(agentContext.provider, agentContext.clientOptions),\n\t\t\t\tmaxToolResultChars: agentContext.maxToolResultChars,\n\t\t\t\tthinkingEnabled: require_request.isThinkingEnabled(agentContext.provider, agentContext.clientOptions),\n\t\t\t\tindexTokenCountMap: agentContext.indexTokenCountMap,\n"
+      ],
+      [
+        "//#endregion\nexports.Graph = Graph;\nexports.StandardGraph = StandardGraph;\n\n//# sourceMappingURL=Graph.cjs.map",
+        "//#endregion\nexports.Graph = Graph;\nexports.StandardGraph = StandardGraph;\n"
+      ]
+    ]
+  },
+  "dist/esm/utils/tokens.mjs": {
+    "before": "53a317c4be8a85c347b9c11562148237918a8fc28ba5dd8c4eceeeffabf9beca",
+    "after": "af537ab45d47d364a8661ea92d0103b626cf0bb8d50c8e3a2e4345ce27f9932e",
+    "edits": [
+      [
+        "\t\tpath: \"message\"\n\t});\n\tconst representedToolCallIds = /* @__PURE__ */ new Set();\n\tconst processValue = (value, path) => {\n\t\tif (value != null && typeof value === \"object\" && isProxy(value)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"content_proxy\",\n",
+        "\t\tpath: \"message\"\n\t});\n\tconst representedToolCallIds = /* @__PURE__ */ new Set();\n\tconst representedReasoning = new Set();\n\tconst processValue = (value, path) => {\n\t\tif (value != null && typeof value === \"object\" && isProxy(value)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"content_proxy\",\n"
+      ],
+      [
+        "\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tconst nestedValue = item[item.type];\n\t\t\tif (nestedValue == null) {\n\t\t\t\tnumTokens += getBoundedStructuredTokenCount(item, countText);\n\t\t\t\tcontinue;\n",
+        "\t\t\t\tcontinue;\n\t\t\t}\n\t\t\tconst nestedValue = item[item.type];\n\t\t\tif ([\"thinking\", \"reasoning_content\", \"reasoning\"].includes(item.type) && typeof nestedValue === \"string\") representedReasoning.add(nestedValue);\n\t\t\tif (nestedValue == null) {\n\t\t\t\tnumTokens += getBoundedStructuredTokenCount(item, countText);\n\t\t\t\tcontinue;\n"
+      ],
+      [
+        "\tensureSafeTokenMeasurement(numTokens, \"content\");\n\tconst messageRole = message.role;\n\tif (messageType === \"ai\" || messageRole === \"assistant\") {\n\t\tconst toolCalls = message.tool_calls ?? [];\n\t\tif (isProxy(toolCalls)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"metadata_proxy\",\n",
+        "\tensureSafeTokenMeasurement(numTokens, \"content\");\n\tconst messageRole = message.role;\n\tif (messageType === \"ai\" || messageRole === \"assistant\") {\n        if (additionalKwargs != null) {\n            for (const key of [\"reasoning_content\", \"reasoning\"]) {\n                const reasoning = readTokenMetadataProperty(additionalKwargs, key, `additional_kwargs.${key}`);\n                if (typeof reasoning === \"string\" && reasoning.length > 0 && !representedReasoning.has(reasoning)) {\n                    numTokens += countText(reasoning);\n                    representedReasoning.add(reasoning);\n                }\n            }\n        }\n\t\tconst toolCalls = message.tool_calls ?? [];\n\t\tif (isProxy(toolCalls)) throw new UnsafeTokenMeasurementError({\n\t\t\treason: \"metadata_proxy\",\n"
+      ],
+      [
+        "};\n//#endregion\nexport { IMAGE_TOKEN_SAFETY_MARGIN, TokenEncoderManager, UnsafeTokenMeasurementError, apportionTokenCounts, createTokenCounter, encodingForModel, encodingOfTokenCounter, estimateAnthropicImageTokens, estimateDocumentBlockTokens, estimateImageBlockTokens, estimateOpenAIImageTokens, estimateTimedMediaBlockTokens, extractImageDimensions, getTokenCountForMessage, hasUnsafeStructuredSerialization, readTokenMetadataProperty };\n\n//# sourceMappingURL=tokens.mjs.map",
+        "};\n//#endregion\nexport { IMAGE_TOKEN_SAFETY_MARGIN, TokenEncoderManager, UnsafeTokenMeasurementError, apportionTokenCounts, createTokenCounter, encodingForModel, encodingOfTokenCounter, estimateAnthropicImageTokens, estimateDocumentBlockTokens, estimateImageBlockTokens, estimateOpenAIImageTokens, estimateTimedMediaBlockTokens, extractImageDimensions, getTokenCountForMessage, hasUnsafeStructuredSerialization, readTokenMetadataProperty };\n"
+      ]
+    ]
+  },
+  "dist/esm/messages/prune.mjs": {
+    "before": "860791cbbb8f512e6716aacd08948dde8078b3dc434b6c5f3765cd7fa7886e5b",
+    "after": "37aed80e37f3c5bc0ac0850a3b6ce25ebc887fa82d175c0915cda4c16daddb53",
+    "edits": [
+      [
+        "\tfor (let index = 0; index < prefixLength; index++) target[index] = prefix[index];\n}\nconst DEFAULT_RESERVE_RATIO = .05;\nconst REPLY_PRIMER_TOKENS = 3;\nconst ORIGINAL_CONTENT_MAX_CHARS = 2e6;\nfunction enforceOriginalContentCap(map) {\n",
+        "\tfor (let index = 0; index < prefixLength; index++) target[index] = prefix[index];\n}\nconst DEFAULT_RESERVE_RATIO = .05;\nfunction getCompletionReserve(tokens) {\n    return typeof tokens === \"number\" && Number.isFinite(tokens) && tokens > 0 ? Math.ceil(tokens) : 0;\n}\nconst REPLY_PRIMER_TOKENS = 3;\nconst ORIGINAL_CONTENT_MAX_CHARS = 2e6;\nfunction enforceOriginalContentCap(map) {\n"
+      ],
+      [
+        "\t\tif (params.messages.length === 0) {\n\t\t\tconst emptyInstructionTokens = factoryParams.getInstructionTokens?.() ?? 0;\n\t\t\tconst emptyReserveRatio = factoryParams.reserveRatio ?? .05;\n\t\t\tconst emptyBudget = factoryParams.maxTokens - (emptyReserveRatio > 0 && emptyReserveRatio < 1 ? Math.round(factoryParams.maxTokens * emptyReserveRatio) : 0);\n\t\t\tconst emptyReplyPrimerTokens = Math.round(3 * calibrationRatio);\n\t\t\treturn {\n\t\t\t\tcontext: [],\n",
+        "\t\tif (params.messages.length === 0) {\n\t\t\tconst emptyInstructionTokens = factoryParams.getInstructionTokens?.() ?? 0;\n\t\t\tconst emptyReserveRatio = factoryParams.reserveRatio ?? .05;\n\t\t\tconst emptyBudget = Math.max(0, factoryParams.maxTokens - Math.max(emptyReserveRatio > 0 && emptyReserveRatio < 1 ? Math.round(factoryParams.maxTokens * emptyReserveRatio) : 0, getCompletionReserve(factoryParams.completionTokens)));\n\t\t\tconst emptyReplyPrimerTokens = Math.round(3 * calibrationRatio);\n\t\t\treturn {\n\t\t\t\tcontext: [],\n"
+      ],
+      [
+        "\t\tconst estimateStable = bestInstructionEstimate != null && bestInstructionEstimate > 0 && Math.abs(estimatedInstructionTokens - bestInstructionEstimate) / bestInstructionEstimate < .1;\n\t\tconst currentInstructionTokens = bestInstructionOverhead != null && bestInstructionOverhead <= estimatedInstructionTokens && estimateStable ? bestInstructionOverhead : estimatedInstructionTokens;\n\t\tconst reserveRatio = factoryParams.reserveRatio ?? .05;\n\t\tconst reserveTokens = reserveRatio > 0 && reserveRatio < 1 ? Math.round(factoryParams.maxTokens * reserveRatio) : 0;\n\t\tconst pruningBudget = factoryParams.maxTokens - reserveTokens;\n\t\tconst effectiveMaxTokens = Math.max(0, pruningBudget - currentInstructionTokens);\n\t\tlet calibratedTotalTokens = Math.round(totalTokens * calibrationRatio);\n\t\tif (effectiveMaxTokens === 0 && factoryParams.summarizationEnabled === true && params.messages.length > 0) {\n",
+        "\t\tconst estimateStable = bestInstructionEstimate != null && bestInstructionEstimate > 0 && Math.abs(estimatedInstructionTokens - bestInstructionEstimate) / bestInstructionEstimate < .1;\n\t\tconst currentInstructionTokens = bestInstructionOverhead != null && bestInstructionOverhead <= estimatedInstructionTokens && estimateStable ? bestInstructionOverhead : estimatedInstructionTokens;\n\t\tconst reserveRatio = factoryParams.reserveRatio ?? .05;\n\t\tconst reserveTokens = Math.max(reserveRatio > 0 && reserveRatio < 1 ? Math.round(factoryParams.maxTokens * reserveRatio) : 0, getCompletionReserve(factoryParams.completionTokens));\n\t\tconst pruningBudget = Math.max(0, factoryParams.maxTokens - reserveTokens);\n\t\tconst effectiveMaxTokens = Math.max(0, pruningBudget - currentInstructionTokens);\n\t\tlet calibratedTotalTokens = Math.round(totalTokens * calibrationRatio);\n\t\tif (effectiveMaxTokens === 0 && factoryParams.summarizationEnabled === true && params.messages.length > 0) {\n"
+      ],
+      [
+        "}\n//#endregion\nexport { CALIBRATION_RATIO_MAX, CALIBRATION_RATIO_MIN, DEFAULT_RESERVE_RATIO, ORIGINAL_CONTENT_MAX_CHARS, REPLY_PRIMER_TOKENS, TOOL_INPUT_ELISION_NOTE, applyFadingCaps, calculateTotalTokens, checkValidNumber, clampCalibrationRatio, createPruneMessages, enforceOriginalContentCap, getMessagesWithinTokenLimit, maskConsumedToolResults, preFlightTruncateToolCallInputs, preFlightTruncateToolResults, projectToolCallInputs, projectToolMessagesForProvider, repairOrphanedToolMessages, sanitizeOrphanToolBlocks, serializeToolCallInput };\n\n//# sourceMappingURL=prune.mjs.map",
+        "}\n//#endregion\nexport { CALIBRATION_RATIO_MAX, CALIBRATION_RATIO_MIN, DEFAULT_RESERVE_RATIO, ORIGINAL_CONTENT_MAX_CHARS, REPLY_PRIMER_TOKENS, TOOL_INPUT_ELISION_NOTE, applyFadingCaps, calculateTotalTokens, checkValidNumber, clampCalibrationRatio, createPruneMessages, enforceOriginalContentCap, getMessagesWithinTokenLimit, maskConsumedToolResults, preFlightTruncateToolCallInputs, preFlightTruncateToolResults, projectToolCallInputs, projectToolMessagesForProvider, repairOrphanedToolMessages, sanitizeOrphanToolBlocks, serializeToolCallInput };\n"
+      ]
+    ]
+  },
+  "dist/esm/graphs/Graph.mjs": {
+    "before": "4472fd96989ddb5470fb0c5fb10b3bfd8c66fbe512425050683285d3c9b21395",
+    "after": "cebbae0ed8a17ec6099827d1879831e2dc151cefeb56f078f0d1ac3323229b0e",
+    "edits": [
+      [
+        "\t\t\t\tprovider: agentContext.provider,\n\t\t\t\ttokenCounter: agentContext.tokenCounter,\n\t\t\t\tmaxTokens: agentContext.maxContextTokens,\n\t\t\t\tmaxToolResultChars: agentContext.maxToolResultChars,\n\t\t\t\tthinkingEnabled: isThinkingEnabled(agentContext.provider, agentContext.clientOptions),\n\t\t\t\tindexTokenCountMap: agentContext.indexTokenCountMap,\n",
+        "\t\t\t\tprovider: agentContext.provider,\n\t\t\t\ttokenCounter: agentContext.tokenCounter,\n\t\t\t\tmaxTokens: agentContext.maxContextTokens,\n                completionTokens: getConfiguredCompletionTokens(agentContext.provider, agentContext.clientOptions),\n\t\t\t\tmaxToolResultChars: agentContext.maxToolResultChars,\n\t\t\t\tthinkingEnabled: isThinkingEnabled(agentContext.provider, agentContext.clientOptions),\n\t\t\t\tindexTokenCountMap: agentContext.indexTokenCountMap,\n"
+      ],
+      [
+        "};\n//#endregion\nexport { Graph, StandardGraph };\n\n//# sourceMappingURL=Graph.mjs.map",
+        "};\n//#endregion\nexport { Graph, StandardGraph };\n"
+      ]
+    ]
+  },
+  "dist/types/messages/prune.d.ts": {
+    "before": "104d83b36495d207e841393b43fbf69eb5ea52ab8bb5adacc7f8bdf69d712fe0",
+    "after": "62a97697c98dd0a688e8509933d0651b8405f4a98519b48a314a095ac2a371d0",
+    "edits": [
+      [
+        "export type PruneMessagesFactoryParams = {\n    provider?: ProviderName;\n    maxTokens: number;\n    /** Per-tool-result character cap applied while reconciling cached counts. */\n    maxToolResultChars?: number;\n    startIndex: number;\n",
+        "export type PruneMessagesFactoryParams = {\n    provider?: ProviderName;\n    maxTokens: number;\n    /** Configured completion allowance shares the provider's context window. */\n    completionTokens?: number;\n    /** Per-tool-result character cap applied while reconciling cached counts. */\n    maxToolResultChars?: number;\n    startIndex: number;\n"
+      ]
+    ]
+  }
+}

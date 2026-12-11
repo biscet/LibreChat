@@ -34,6 +34,8 @@ export type TModelSpec = {
    * Can be a URL or an endpoint name to use its icon.
    */
   groupIcon?: string | EModelEndpoint;
+  /** Public SHA-256 of a legacy client template to forward verbatim to the server. */
+  rawPromptPrefixSha256?: string;
   showIconInMenu?: boolean;
   showIconInHeader?: boolean;
   /** Show this spec's label and description on the chat landing in place of the greeting. */
@@ -208,6 +210,10 @@ export const tModelSpecSchema = z.object({
   description: z.string().optional(),
   group: z.string().optional(),
   groupIcon: z.union([z.string(), eModelEndpointSchema]).optional(),
+  rawPromptPrefixSha256: z
+    .string()
+    .regex(/^[a-f0-9]{64}$/)
+    .optional(),
   showIconInMenu: z.boolean().optional(),
   showIconInHeader: z.boolean().optional(),
   showOnLanding: z.boolean().optional(),

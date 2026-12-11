@@ -1074,11 +1074,14 @@ async function loadToolDefinitionsWrapper({
         tokenPreference: 'access_token',
       }),
   });
+  const latency = require('../controllers/agents/qwen-latency.cjs');
+  const qwenOptions = latency.deferredOptions(req, agent, deferredToolsEnabled, agent.tool_options);
   const rememberMCPAvailableTools = (serverName, availableTools) => {
     if (!availableTools || Object.keys(availableTools).length === 0) {
       return;
     }
     mcpAvailableTools[serverName] = availableTools;
+    latency.deferCatalog(qwenOptions, Object.entries(availableTools).flatMap(([key, entry]) => [key, entry?.function?.name]));
   };
 
   const getPendingOAuthStartForEmit = async (serverName) => {
@@ -1341,7 +1344,7 @@ async function loadToolDefinitionsWrapper({
       agentId: agent.id,
       tools: defsFilteredTools,
       githubCompareEnabled: appConfig?.githubCompare?.enabled,
-      toolOptions: agent.tool_options,
+      toolOptions: qwenOptions ?? agent.tool_options,
       deferredToolsEnabled,
       programmaticToolsEnabled,
       codeExecutionEnabled,
@@ -1451,7 +1454,7 @@ async function loadToolDefinitionsWrapper({
           agentId: agent.id,
           tools: defsFilteredTools,
           githubCompareEnabled: appConfig?.githubCompare?.enabled,
-          toolOptions: agent.tool_options,
+          toolOptions: qwenOptions ?? agent.tool_options,
           deferredToolsEnabled,
           programmaticToolsEnabled,
           codeExecutionEnabled,
@@ -1852,13 +1855,16 @@ async function loadAgentTools({
   /** Build tool registry from MCP tools and create PTC/tool search tools if configured */
   const deferredToolsEnabled = checkCapability(AgentCapabilities.deferred_tools);
   const programmaticToolsEnabled = enabledCapabilities.has(AgentCapabilities.programmatic_tools);
+  const latency = require('../controllers/agents/qwen-latency.cjs');
+  const qwenOptions = latency.deferredOptions(req, agent, deferredToolsEnabled, agent.tool_options);
+  latency.deferCatalog(qwenOptions, loadedTools.map(tool => tool.name));
   const { toolRegistry, toolDefinitions, additionalTools, hasDeferredTools, mcpToolAliases } =
     await buildToolClassification({
       loadedTools,
       userId: req.user.id,
       agentId: agent.id,
       provider: agent.provider,
-      agentToolOptions: agent.tool_options,
+      agentToolOptions: qwenOptions ?? agent.tool_options,
       gitIdentity: agent.git_identity,
       deferredToolsEnabled,
       programmaticToolsEnabled,

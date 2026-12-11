@@ -441,6 +441,7 @@
       "name": "@librechat/chat",
       "version": "0.1.0",
       "dependencies": {
+        "@noble/hashes": "1.8.0",
         "sse.js": "^2.8.0",
       },
       "devDependencies": {

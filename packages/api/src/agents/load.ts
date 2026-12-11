@@ -1,6 +1,8 @@
 import { logger } from '@librechat/data-schemas';
 import {
+  Tools,
   Constants,
+  AgentCapabilities,
   isAgentsEndpoint,
   isEphemeralAgentId,
   getEphemeralSender,
@@ -18,6 +20,7 @@ import type {
 } from 'librechat-data-provider';
 import type { AppConfig } from '@librechat/data-schemas';
 import type { MCPClientCapabilityProfile } from '~/mcp/capabilities';
+import type { ToolRoleGrants } from '~/tools/rolePermissions';
 import type { ParsedServerConfig } from '~/mcp/types';
 import {
   resolveEphemeralTools,
@@ -34,6 +37,7 @@ const { mcp_all, mcp_delimiter } = Constants;
 type ModelParametersWithPromptPrefix = AgentModelParameters & { promptPrefix?: string | null };
 
 export interface LoadAgentDeps {
+  resolveToolRoleGrants?: () => Promise<ToolRoleGrants>;
   /** Resolves the agent without its `versions` history; `version` carries the count. */
   getAgent: (searchParameter: {
     id: string;
@@ -51,6 +55,21 @@ export interface LoadAgentDeps {
     userId: string,
     role?: string,
   ) => Promise<Record<string, ParsedServerConfig>>;
+}
+
+async function canRouteWebSearch(
+  req: LoadAgentParams['req'],
+  deps: LoadAgentDeps,
+): Promise<boolean> {
+  const capabilities = req.config?.endpoints?.agents?.capabilities;
+  if (capabilities && !capabilities.includes(AgentCapabilities.web_search)) {
+    return false;
+  }
+  try {
+    return (await deps.resolveToolRoleGrants?.())?.webSearch === true;
+  } catch {
+    return false;
+  }
 }
 
 export interface LoadAgentParams {
@@ -101,6 +120,15 @@ export async function loadEphemeralAgent(
       getAccessibleMCPServers: deps.getAccessibleMCPServers,
     }),
   );
+  const tools = resolveEphemeralTools(ephemeralAgent, modelSpec);
+  const searchMCPServer = req.config?.webSearch?.mcpServer;
+  const searchIndex = tools.indexOf(Tools.web_search);
+  if (searchMCPServer && searchIndex >= 0) {
+    tools.splice(searchIndex, 1);
+    if (await canRouteWebSearch(req, deps)) {
+      mcpServers.add(searchMCPServer);
+    }
+  }
   /** Publish the servers this request will actually use back onto the body. The
    *  instruction path reads `req.body.ephemeralAgent.mcp` directly and prefers
    *  it over the agent's tools, so it would otherwise both inject a deselected
@@ -112,7 +140,6 @@ export async function loadEphemeralAgent(
    *  downstream gating as persisted agents still applies: `createRun` only
    *  equips `ask_user_question` when the request is HITL-capable, the agent is
    *  not a subagent, and the admin hasn't excluded it. */
-  const tools: string[] = resolveEphemeralTools(ephemeralAgent, modelSpec);
 
   if (mcpServers.size > 0) {
     const serverToolKeys = await mapWithConcurrency(
@@ -223,5 +250,17 @@ export async function loadAgent(
   }
 
   agent.version ??= agent.versions?.length ?? 0;
+  const searchMCPServer = req.config?.webSearch?.mcpServer;
+  if (searchMCPServer && agent.tools?.includes(Tools.web_search)) {
+    const searchTools = (await canRouteWebSearch(req, deps))
+      ? [`${mcp_all}${mcp_delimiter}${searchMCPServer}`]
+      : [];
+    return {
+      ...agent,
+      tools: Array.from(
+        new Set([...agent.tools.filter((tool) => tool !== Tools.web_search), ...searchTools]),
+      ),
+    };
+  }
   return agent;
 }

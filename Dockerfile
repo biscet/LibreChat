@@ -20,12 +20,14 @@ RUN uv --version
 ARG NODE_MAX_OLD_SPACE_SIZE=6144
 ARG NPM_CI_TIMEOUT_SECONDS=1500
 ARG NPM_CI_ATTEMPTS=2
+ARG NPM_CONFIG_MAXSOCKETS=8
 
 RUN mkdir -p /app && chown node:node /app
 WORKDIR /app
 
 USER node
 
+COPY --chown=node:node patches/agents-context ./patches/agents-context
 COPY --chown=node:node package.json package-lock.json ./
 COPY --chown=node:node api/package.json ./api/package.json
 COPY --chown=node:node client/package.json ./client/package.json
@@ -33,6 +35,8 @@ COPY --chown=node:node packages/data-provider/package.json ./packages/data-provi
 COPY --chown=node:node packages/data-schemas/package.json ./packages/data-schemas/package.json
 COPY --chown=node:node packages/api/package.json ./packages/api/package.json
 COPY --chown=node:node vendor/code ./vendor/code
+COPY --chown=node:node packages/client/package.json ./packages/client/package.json
+COPY --chown=node:node packages/channel-gateway/package.json ./packages/channel-gateway/package.json
 COPY --chown=node:node packages/chat/package.json ./packages/chat/package.json
 
 RUN \

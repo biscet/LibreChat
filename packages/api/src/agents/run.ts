@@ -71,6 +71,7 @@ import type { SubagentUsageEvent } from '~/agents/usage';
 import type { ProvisionState } from '~/agents/resources';
 import type { RunFileSession } from './files/session';
 import type { SdkAgentRuntimeLoader } from './sdk';
+import type { PresearchPlan } from './presearch';
 import type { RunFadingTiers } from './fading';
 import type * as t from '~/types';
 import {
@@ -131,6 +132,7 @@ import { hasModelBoundContentProtection } from '../middleware/modelBoundContent'
 import { reportSubagentResolutionFailure } from '~/agents/failures/subagent';
 import { createScheduledMCPRunPolicy } from '~/schedules/authorization/run';
 import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from '~/agents/tools';
+import { createPresearchFetch, withoutPresearchFetch } from './presearch';
 import { buildAgentInitialToolSessions } from '~/agents/codeFilesSession';
 import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
@@ -476,6 +478,7 @@ export function shouldReplayReasoningContent(
 type RunAgent = Omit<Agent, 'tools'> & {
   provisionState?: ProvisionState;
   fileConsumers?: TurnFileConsumers;
+  presearchPlan?: PresearchPlan;
   azureOptions?: t.AzureOptions;
   tools?: GenericTool[];
   maxContextTokens?: number;
@@ -2090,6 +2093,11 @@ function buildSubagentConfigs(
      */
     const hasBackground = detachedTasksEnabled || (agent.backgroundToolNames?.length ?? 0) > 0;
     const hasInjectedIntent = (agent.intentToolNames?.length ?? 0) > 0;
+    const parentConfiguration = (
+      agentInput.clientOptions as Partial<OpenAIClientOptions> | undefined
+    )?.configuration;
+    const childConfiguration = withoutPresearchFetch(parentConfiguration);
+    const hasPresearch = childConfiguration !== parentConfiguration;
     const sanitizedToolRegistry = stripIntentFromToolRegistry(
       stripBackgroundFromToolRegistry(agentInput.toolRegistry, agent.backgroundToolNames),
       agent.intentToolNames,
@@ -2101,10 +2109,18 @@ function buildSubagentConfigs(
       description: `Spawn ${selfName} in an isolated context to handle a focused subtask. Verbose tool output stays in the child's context; only a summary returns.`,
       /** Self-spawn reuses the parent's config, so mirror the parent's recursion limit. */
       maxTurns: resolveSubagentMaxTurns(agentsEConfig, agent),
-      ...(hasBackground || hasInjectedIntent
+      ...(hasBackground || hasInjectedIntent || hasPresearch
         ? {
             agentInputs: {
               ...agentInput,
+              ...(hasPresearch
+                ? {
+                    clientOptions: {
+                      ...agentInput.clientOptions,
+                      configuration: childConfiguration,
+                    },
+                  }
+                : {}),
               toolDefinitions: shareDeferredDefinitions(
                 stripIntentFromToolDefinitions(
                   stripBackgroundFromToolDefinitions(
@@ -2793,6 +2809,24 @@ export async function createRun({
           minimum: MIN_SUMMARIZATION_CONTEXT_TOKENS,
         },
       );
+    }
+
+    if (
+      agent === agents[0] &&
+      !isSubagent &&
+      !summarizeOnly &&
+      sessionStartSource !== 'resume' &&
+      provider === Providers.OPENAI &&
+      resolveUseResponsesApi(llmConfig.useResponsesApi) !== true &&
+      agent.presearchPlan
+    ) {
+      llmConfig.configuration = {
+        ...llmConfig.configuration,
+        fetch: createPresearchFetch(
+          llmConfig.configuration?.fetch ?? globalThis.fetch,
+          agent.presearchPlan,
+        ),
+      };
     }
 
     const reasoningKey = getReasoningKey(provider, llmConfig, agent.endpoint, agent.reasoningKey);

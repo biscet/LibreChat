@@ -5,6 +5,7 @@ const { logger, MAX_AGENT_EVENT_ACTOR_ENCODING_LENGTH } = require('@librechat/da
 const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/messages');
 const {
   createRun,
+  Tokenizer,
   isEnabled,
   checkAccess,
   buildRunToolSet,
@@ -2373,6 +2374,12 @@ class AgentClient extends BaseClient {
   }
 
   async buildMessages(messages, parentMessageId, _buildOptions, opts) {
+    const selectedModel = this.options?.agent?.model || this.options?.req?.body?.model || this.model;
+    const useQwenBudget = Boolean(process.env.THUNDER_QWEN_MODEL) && selectedModel === process.env.THUNDER_QWEN_MODEL;
+    if (useQwenBudget) {
+      // Synchronous formatting otherwise charges UTF-8 bytes while the encoding loads.
+      await Tokenizer.initEncoding(this.getEncoding());
+    }
     if (this.eventActorContinuation === 'cold') {
       /** Compatibility was rejected after warm state preparation. Rebuild all
        * non-checkpointed state from durable history, never from that stale head. */
@@ -2731,8 +2738,15 @@ class AgentClient extends BaseClient {
        * quote block this turn prepends. Recounting from the quote-merged memory
        * copy keeps context accounting accurate (and self-heals stale counts).
        */
+      // Recount long Qwen user text so previously persisted cold-start estimates heal on reuse.
+      const content = formattedMessage.content;
+      const recountQwenText = useQwenBudget && formattedMessage.role === 'user' &&
+        (typeof content === 'string' ? content.length > 4096 :
+          Array.isArray(content) && content.some((part) =>
+            part?.type === 'text' && typeof part.text === 'string' && part.text.length > 4096));
       const needsCanonicalTokenCount =
         !hasDbTokenCount ||
+        recountQwenText ||
         (this.isVisionModel && (message.image_urls || message.files)) ||
         (Array.isArray(message.quotes) && message.quotes.length > 0);
 
@@ -5215,7 +5229,11 @@ class AgentClient extends BaseClient {
       };
 
       this.options.startupTelemetry?.mark('run_input_prepared');
-      await runAgents(initialMessages);
+      try {
+        await runAgents(initialMessages);
+      } finally {
+        require('./qwen-latency.cjs').mainFinished();
+      }
 
       /**
        * Surface a completed `skill` tool_call content part per *manually*-
@@ -6432,4 +6450,5 @@ class AgentClient extends BaseClient {
 
 AgentClient.buildTraceContext = buildTraceContext;
 
+require('./qwen-latency.cjs').instrument(AgentClient);
 module.exports = AgentClient;

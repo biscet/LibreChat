@@ -1750,6 +1750,22 @@ function applyModelFamilyDefaults(
   if (!model) {
     return settings;
   }
+  if (/^qwen3\.8-27b(?:-q6k)?$/i.test(model.split('/').pop() ?? '')) {
+    return settings.map((setting) =>
+      setting.key === 'reasoning_effort'
+        ? {
+            ...setting,
+            options: [
+              ReasoningEffort.unset,
+              ReasoningEffort.none,
+              ReasoningEffort.low,
+              ReasoningEffort.medium,
+              ReasoningEffort.xhigh,
+            ],
+          }
+        : setting,
+    );
+  }
   if (/^grok-4[.-]7(?:$|[-:])/.test(model.split('/').pop() ?? '')) {
     return settings.map((setting) =>
       setting.key === 'reasoning_effort'

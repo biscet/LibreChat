@@ -68,6 +68,31 @@ const input = (overrides: Partial<BuildTurnInput> = {}): BuildTurnInput => ({
 });
 
 describe('buildTurn', () => {
+  it('preserves the administrator template only for its configured target', () => {
+    const stock = 'Date: {{current_date}}';
+    const target = { endpoint: EModelEndpoint.openAI, model: 'test-model' };
+    const send = (promptPrefix: string, optIn: boolean, model = target.model) =>
+      buildTurn(
+        input({
+          conversation: conversation({ ...target, model, spec: 'test-choice', promptPrefix }),
+          modelSpecs: [
+            {
+              name: 'test-choice',
+              label: 'Test',
+              rawPromptPrefixSha256: optIn
+                ? '804f179b9dff5ade9736c298454a51ad53dfd75a9a3bbe910704a6187824a9ba'
+                : undefined,
+              preset: target,
+            },
+          ],
+        }),
+      ).submission.conversation?.promptPrefix;
+    expect(send(stock, true)).toBe(stock);
+    expect(send(stock + ' Edited.', true)).not.toContain('{{current_date}}');
+    expect(send(stock, true, 'different-model')).not.toContain('{{current_date}}');
+    expect(send(stock, false)).not.toContain('{{current_date}}');
+  });
+
   it.each(['response-1', 'response-1_', 'response-1__', 'a'.repeat(256)])(
     'keeps the compaction placeholder distinct from the saved leaf %s',
     (messageId) => {

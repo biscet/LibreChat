@@ -58,7 +58,7 @@ async function authenticate(config: FullConfig, user: User) {
     ...(chromiumChannel ? { channel: chromiumChannel } : {}),
   });
   try {
-    const page = await browser.newPage();
+    const page = await browser.newPage({ locale: 'en-US' });
     console.log('🤖: 🗝  authenticating user:', user.email);
 
     if (typeof baseURL !== 'string') {
@@ -70,6 +70,7 @@ async function authenticate(config: FullConfig, user: User) {
     // Set localStorage before navigating to the page
     await page.context().addInitScript(() => {
       localStorage.setItem('navVisible', 'true');
+      localStorage.setItem('lang', 'en');
     });
     console.log('🤖: ✔️  localStorage: set Nav as Visible', storageState);
 

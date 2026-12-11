@@ -1817,6 +1817,61 @@ describe('initializeAgent — custom provider token lookup', () => {
   });
 });
 
+describe('initializeAgent — authorized host presearch', () => {
+  beforeEach(() => jest.clearAllMocks());
+
+  it.each([
+    { allowed: true, selected: true, root: true, capability: true, expected: true },
+    { allowed: false, selected: true, root: true, capability: true, expected: false },
+    { allowed: true, selected: false, root: true, capability: true, expected: false },
+    { allowed: true, selected: true, root: false, capability: true, expected: false },
+    { allowed: true, selected: true, root: true, capability: false, expected: false },
+  ])(
+    'admits only explicit root search with both grants (%j)',
+    async ({ allowed, selected, root, capability, expected }) => {
+      const name = 'web_search_exa_mcp_exa';
+      const loadedTool = { name, toolType: 'mcp', serverName: 'exa' };
+      const { agent, req, res, loadTools, db } = createMocks({
+        loadedToolDefinitions: [loadedTool],
+      });
+      req.body = Object.assign(
+        { parentMessageId: String(Constants.NO_PARENT) },
+        {
+          text: 'А при qlora сама модель тоже обучается или только лора?',
+          ephemeralAgent: { web_search: selected },
+        },
+      );
+      req.config = {
+        webSearch: {
+          mcpServer: 'exa',
+          mcpFirstQuery: {
+            toolName: 'web_search_exa',
+            queryKey: 'query',
+            presearch: { enabled: true },
+          },
+        },
+        endpoints: { agents: { capabilities: capability ? [AgentCapabilities.web_search] : [] } },
+      } as AppConfig;
+      const resolveWebSearchGrant = jest.fn().mockResolvedValue(allowed);
+      const result = await initializeAgent(
+        {
+          req,
+          res,
+          agent,
+          loadTools,
+          allowedProviders: new Set([Providers.OPENAI]),
+          isInitialAgent: root,
+          resolveWebSearchGrant,
+        },
+        db,
+      );
+      expect(Boolean(result.presearchPlan)).toBe(expected);
+      expect(resolveWebSearchGrant).toHaveBeenCalledTimes(selected && root && capability ? 1 : 0);
+      expect(agent).not.toHaveProperty('presearchPlan');
+    },
+  );
+});
+
 describe('initializeAgent — provider web_search precedence', () => {
   const nativeWebSearchTool = {
     type: 'web_search_20250305',

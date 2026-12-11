@@ -1,4 +1,5 @@
 require('../config/credentials');
+require('./controllers/agents/qwen-latency.cjs').wrapFetch();
 
 const telemetry = require('./telemetry');
 const fs = require('fs');
