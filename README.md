@@ -1,4 +1,4 @@
-<img src="client/public/assets/logo.svg" alt="LibreChat" width="72">
+![LibreChat](media/librechat.svg)
 
 # LibreChat for local inference
 
