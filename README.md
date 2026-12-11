@@ -26,7 +26,8 @@ The Compose override builds the API from this checkout. To load your own YAML, m
 | Context accounting | Counts replayed reasoning without double-counting aliases, reserves output tokens and keeps tool calls paired with results during history pruning. The install step verifies the pinned agents package and its file hashes. |
 | Web research | Routes the web-search control through a configured MCP server. The first search can use the user's original question. Later searches can refine it. The normal tool executor handles authorization, filtering and cancellation. |
 | Local inference | Can warm the tokenizer, recount long stored turns and schedule chat, title and memory requests on a two-slot backend. OpenAI-compatible streaming preserves usage and sampling settings. |
-| Interface | Expands Russian translations and accessible labels. The upstream reasoning control also offers the native effort levels of the original Qwen3.8 27B. |
+| Interface | Expands Russian translations and accessible labels. |
+| Reasoning effort | The same menu works with Qwen3.8 27B, Qwen4 and other compatible models. For a custom endpoint, list the effort levels your server accepts in the `options` of the `reasoning_effort` entry in `customParams.paramDefinitions`. |
 
 ## Optional integration settings
 
