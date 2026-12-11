@@ -71,6 +71,7 @@ import type { CodeContextEntry } from '~/files/code/priming';
 import type { MCPToolAlias } from '~/tools/classification';
 import type { CodeExecutionContext } from './execution';
 import type { AgentExecutionContext } from './runtime';
+import type { PresearchPlan } from './presearch';
 import {
   injectSkillCatalog,
   resolveSkillCatalog,
@@ -154,6 +155,7 @@ import { applyDeferredToolLoading } from './deferral';
 import { applyTurnDelivery } from './files/delivery';
 import { generateArtifactsPrompt } from '~/prompts';
 import { getAgentInferencePolicy } from './input';
+import { createPresearchPlan } from './presearch';
 import { getProviderConfig } from '~/endpoints';
 import { primeResources } from './resources';
 import { pinAgentModel } from './pin';
@@ -767,6 +769,8 @@ function resolveProviderToolConflicts({
  * Extended agent type with additional fields needed after initialization
  */
 export type InitializedAgent = Agent & {
+  /** Authorized host planning for this request only; never persisted on the saved agent. */
+  presearchPlan?: PresearchPlan;
   /** Request-resolved Azure identity for self-summarization; never persisted on the agent. */
   azureOptions?: InitializeResultBase['azureOptions'];
   tools: GenericTool[];
@@ -2910,8 +2914,34 @@ export async function initializeAgent(
       .map((toolDefinition) => toolDefinition.name),
   );
 
+  let presearchPlan =
+    appConfig?.webSearch?.mcpFirstQuery?.presearch?.enabled === true
+      ? createPresearchPlan({
+          settings: appConfig.webSearch,
+          requestBody: runtime.requestBody,
+          tools: [...(tools ?? []), ...(toolDefinitions ?? [])],
+          isRoot:
+            isInitialAgent &&
+            (appConfig?.endpoints?.agents?.capabilities?.includes(AgentCapabilities.web_search) ??
+              true),
+        })
+      : undefined;
+  if (
+    presearchPlan &&
+    (!(params.resolveWebSearchGrant || db.getRoleByName) ||
+      !(await resolveWebSearchGrant({
+        req: params.req as Request | undefined,
+        user,
+        resolve: params.resolveWebSearchGrant,
+        getRoleByName: db.getRoleByName,
+      })))
+  ) {
+    presearchPlan = undefined;
+  }
+
   const initializedAgent: InitializedAgent = {
     ...agent,
+    presearchPlan,
     azureOptions: options.azureOptions,
     resendFiles,
     imageDetail,

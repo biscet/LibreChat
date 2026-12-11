@@ -47,6 +47,36 @@ describe('applyModelAwareDefaults', () => {
       }
     },
   );
+  it.each(['qwen3.8-27b', 'qwen3.8-27b-q6k', 'windows-lmstudio/Qwen3.8-27B-Q6K'])(
+    'shows only original Qwen3.8 native thinking tiers for %s',
+    (model) => {
+      const settings = paramSettings[EModelEndpoint.custom] as SettingDefinition[];
+      const before = settings.find((setting) => setting.key === 'reasoning_effort');
+      const result = applyModelAwareDefaults(settings, EModelEndpoint.custom, model);
+
+      expect(result.find((setting) => setting.key === 'reasoning_effort')?.options).toEqual([
+        '',
+        'none',
+        'low',
+        'medium',
+        'xhigh',
+      ]);
+      expect(result.find((setting) => setting.key === 'temperature')).toBe(
+        settings.find((setting) => setting.key === 'temperature'),
+      );
+      expect(before?.options).toContain('high');
+    },
+  );
+
+  it.each([
+    'windows-lmstudio/Whittle Qwen 3.8 35B-A3B',
+    'qwen3.8-27b-obliterated-v3-q5km',
+    'qwen3.8-27b-other-finetune',
+  ])('preserves unrelated and derived model settings for %s', (model) => {
+    const settings = paramSettings[EModelEndpoint.custom] as SettingDefinition[];
+    expect(applyModelAwareDefaults(settings, EModelEndpoint.custom, model)).toBe(settings);
+  });
+
   it('resolves the Google maxOutputTokens default for current Gemini models', () => {
     const result = applyModelAwareDefaults(googleParams, EModelEndpoint.google, 'gemini-2.5-pro');
     expect(maxOut(result)?.default).toBe(65535);

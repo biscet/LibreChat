@@ -6086,6 +6086,70 @@ describe('ask_user_question run wiring', () => {
 // ---------------------------------------------------------------------------
 // summarizeOnly resolution (manual compaction)
 // ---------------------------------------------------------------------------
+describe('host presearch run isolation', () => {
+  const presearchPlan = {
+    toolName: 'search_mcp_exa',
+    queryKey: 'query',
+    args: { query: 'Test question' },
+  };
+  const configuration = (input?: AgentInputs) =>
+    (input?.clientOptions as { configuration?: OpenAIConfiguration } | undefined)?.configuration;
+
+  it('wraps only the primary root and gives self-spawn its original transport', async () => {
+    const fetch = jest.fn(async () => Response.json({}));
+    const parameters = {
+      model: 'Whittle',
+      configuration: { fetch, baseURL: 'https://model.invalid/v1' },
+    };
+    const agents = await callAndCapture({
+      agents: [
+        makeAgent({
+          id: 'root',
+          presearchPlan,
+          model_parameters: parameters,
+          subagents: { enabled: true, allowSelf: true },
+          subagentAgentConfigs: [
+            makeAgent({ id: 'child', presearchPlan, model_parameters: parameters }),
+          ],
+        }),
+        makeAgent({ id: 'handoff', presearchPlan, model_parameters: parameters }),
+      ],
+    });
+    const root = agents[0] as unknown as AgentInputs;
+    const handoff = agents[1] as unknown as AgentInputs;
+    expect(configuration(root)?.fetch).not.toBe(fetch);
+    expect(configuration(handoff)?.fetch).toBe(fetch);
+    const children = root.subagentConfigs as Array<{ agentInputs?: AgentInputs }>;
+    expect(children).toHaveLength(2);
+    expect(configuration(children[0].agentInputs)?.fetch).toBe(fetch);
+    expect(configuration(children[1].agentInputs)?.fetch).toBe(fetch);
+    expect(parameters.configuration.fetch).toBe(fetch);
+    expect(
+      (root.summarizationConfig?.parameters?.configuration as OpenAIConfiguration)?.fetch,
+    ).not.toBe(configuration(root)?.fetch);
+  });
+
+  it.each([{ summarizeOnly: true }, { sessionStartSource: 'resume' as const }])(
+    'does not presearch on summary/resume (%j)',
+    async (extra) => {
+      const fetch = jest.fn(async () => Response.json({}));
+      await createRun({
+        agents: [
+          makeAgent({
+            presearchPlan,
+            model_parameters: { model: 'Whittle', configuration: { fetch } },
+          }),
+        ] as never,
+        signal: new AbortController().signal,
+        ...extra,
+      });
+      const inputs = (Run.create as jest.Mock).mock.calls[0][0].graphConfig
+        .agents[0] as AgentInputs;
+      expect(configuration(inputs)?.fetch).toBe(fetch);
+    },
+  );
+});
+
 describe('summarizeOnly resolution', () => {
   it('is absent on an ordinary run', async () => {
     const agents = await callAndCapture();

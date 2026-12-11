@@ -1,4 +1,6 @@
 import { v4 } from 'uuid';
+import { sha256 } from '@noble/hashes/sha2.js';
+import { bytesToHex } from '@noble/hashes/utils.js';
 import {
   Constants,
   ContentTypes,
@@ -148,7 +150,19 @@ export function buildTurn({
 
   let currentMessages: TMessage[] = overrideMessages ?? cachedMessages ?? [];
 
-  if (conversation?.promptPrefix) {
+  const selectedSpec =
+    conversation?.promptPrefix && conversation.spec
+      ? modelSpecs?.find((spec) => spec.name === conversation.spec)
+      : undefined;
+  // The startup config deliberately omits private preset prompts. An operator can
+  // opt in a known client-visible template by its digest without publishing its text.
+  const preserveTemplate =
+    conversation?.promptPrefix &&
+    selectedSpec?.rawPromptPrefixSha256 &&
+    selectedSpec.preset.endpoint === conversation.endpoint &&
+    selectedSpec.preset.model === conversation.model &&
+    bytesToHex(sha256(conversation.promptPrefix)) === selectedSpec.rawPromptPrefixSha256;
+  if (conversation?.promptPrefix && !preserveTemplate) {
     conversation.promptPrefix = replaceSpecialVars({
       text: conversation.promptPrefix,
       user,

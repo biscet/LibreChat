@@ -714,7 +714,7 @@ export function getOpenAILLMConfig({
     modelOptions,
   ) as OpenAILLMConfig;
 
-  if (top_p != null) {
+  if (top_p != null && llmConfig.topP == null) {
     llmConfig.topP = top_p;
   }
   if (frequency_penalty != null) {

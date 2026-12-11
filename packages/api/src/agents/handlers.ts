@@ -151,6 +151,7 @@ import {
 } from './intent';
 import { editConflictExcerptText, formatEditConflict, parseEditConflict } from '~/code/edits';
 import { buildSkillPrimeMessage, isSkillFilePath, SKILL_FILE_PREFIX } from './skills';
+import { createFirstSearchQueryGuard, appendFirstSearchQueryAudit } from './search';
 import { resolveCallerCapabilityProjectionSnapshot } from './callerCapabilities';
 import { SteerToolInterrupt, interruptedToolResult } from './steering/tools';
 import { BACKGROUND_TOOL_INVOCATION_CONFIG_KEY } from './invocation';
@@ -5666,6 +5667,7 @@ function getToolFailureFeedback(content: ToolExecuteResult['content']): string {
 export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): EventHandler {
   const authoredSkills = new AuthoredSkillState();
   const resumedSkillConfigurables = new Map<string, Record<string, unknown>>();
+  const firstSearchQueryGuard = createFirstSearchQueryGuard();
   const {
     scheduledMCPExecution,
     runSignal: hostRunSignal,
@@ -7757,12 +7759,27 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                       stripIntentForInvoke(foregroundArgs, tool),
                       tool,
                     );
+                    const searchRequest = mergedConfigurable?.req as ServerRequest | undefined;
+                    const firstSearch = firstSearchQueryGuard.prepare({
+                      settings: searchRequest?.config?.webSearch,
+                      requestBody: searchRequest?.body,
+                      tool,
+                      toolCallId: tc.id,
+                      args: normalizedArgs,
+                      isRoot:
+                        executionContext == null &&
+                        (eventRunId == null ||
+                          foregroundRunId == null ||
+                          eventRunId === foregroundRunId),
+                    });
+                    normalizedArgs = firstSearch.args;
                     const filtered = filteredToolArgumentsResult(
                       tc,
                       mergedConfigurable?.req as ServerRequest | undefined,
                       normalizedArgs,
                     );
                     if (filtered != null) {
+                      firstSearchQueryGuard.release(tc.id);
                       return filtered;
                     }
                     const result = await observeToolExecution(
@@ -7784,8 +7801,10 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                     );
 
                     if (runSignal?.reason instanceof SteerToolInterrupt) {
+                      firstSearchQueryGuard.release(tc.id);
                       return interruptedToolResult(tc.id);
                     }
+                    firstSearchQueryGuard.commit(tc.id);
 
                     /* Only sandbox-bound calls carry a runtime session hint, so
                      * this refreshes the prewarm module's warm window without
@@ -7801,11 +7820,13 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                     // the tool resolved but *before* downstream consumers
                     // (model context, SSE forwarding, persistence) see it.
                     // Non-code-execution tools pass through unchanged.
-                    const cleanedContent =
+                    const cleanedContent = appendFirstSearchQueryAudit(
                       isCodeSessionAwareToolCall(tc.name, mergedConfigurable) &&
-                      typeof result.content === 'string'
+                        typeof result.content === 'string'
                         ? cleanCodeToolOutput(result.content)
-                        : result.content;
+                        : result.content,
+                      firstSearch.audit,
+                    );
                     const filteredOutput = filteredToolOutputResult(
                       tc,
                       mergedConfigurable?.req as ServerRequest | undefined,
@@ -7880,6 +7901,7 @@ export function createToolExecuteHandler(handlerOptions: ToolExecuteOptions): Ev
                       }),
                     };
                   } catch (toolError) {
+                    firstSearchQueryGuard.release(tc.id);
                     if (toolError instanceof ContentFilterError) {
                       logger.error(`[ON_TOOL_EXECUTE] Tool ${tc.name} error`, {
                         name: toolError.name,

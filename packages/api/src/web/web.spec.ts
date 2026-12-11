@@ -51,6 +51,18 @@ jest.mock('../auth', () => ({
 }));
 
 describe('web.ts', () => {
+  it('delegates MCP search authentication to the MCP connection without native credentials', async () => {
+    const loadAuthValues = jest.fn();
+    const result = await loadWebSearchAuth({
+      userId: 'user-1',
+      webSearchConfig: { mcpServer: 'exa' },
+      loadAuthValues,
+    });
+    expect(result.authenticated).toBe(true);
+    expect(result.authResult).toEqual({ mcpServer: 'exa' });
+    expect(loadAuthValues).not.toHaveBeenCalled();
+  });
+
   describe('extractWebSearchEnvVars', () => {
     it('should return empty array if config is undefined', () => {
       const result = extractWebSearchEnvVars({

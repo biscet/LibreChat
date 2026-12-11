@@ -1,0 +1,7 @@
+services:
+  api:
+    image: librechat-biscet:0.8.9
+    build:
+      context: .
+      dockerfile: Dockerfile
+    pull_policy: build

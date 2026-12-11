@@ -7,6 +7,7 @@ import type { ChatScreenMessagesProps, ChatScreenMessagesSlots } from './message
 import type { ChatPaneProps } from './ChatPane';
 import type { ChatPaneChrome } from './chrome';
 import { useChatContext } from '../../react/chat/context';
+import { hasRealTitle } from '../../core/turns/title';
 import { getChatPaneChrome } from './chrome';
 import { loadScreenMessages } from './load';
 import { getChatPaneView } from './view';
@@ -116,7 +117,7 @@ export default function ChatScreen({
     <ChatPane
       index={index}
       view={view}
-      heading={chrome.title ?? localize('com_ui_new_chat')}
+      heading={hasRealTitle(chrome.title) ? chrome.title : localize('com_ui_new_chat')}
       header={renderHeader?.(chrome)}
       badge={chrome.projectId != null ? renderBadge?.(chrome.projectId) : null}
       messages={

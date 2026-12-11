@@ -423,6 +423,19 @@ export async function loadWebSearchAuth({
   }) => Promise<Record<string, string>>;
   throwError?: boolean;
 }): Promise<WebSearchAuthResult> {
+  if (webSearchConfig?.mcpServer) {
+    // MCP connection/auth and tool access are enforced by the MCP loader.
+    // Native search, scraper and reranker credentials are not used on this route.
+    return {
+      authenticated: true,
+      authResult: { mcpServer: webSearchConfig.mcpServer },
+      authTypes: [
+        [SearchCategories.PROVIDERS, AuthType.SYSTEM_DEFINED],
+        [SearchCategories.SCRAPERS, AuthType.SYSTEM_DEFINED],
+        [SearchCategories.RERANKERS, AuthType.SYSTEM_DEFINED],
+      ],
+    };
+  }
   let authenticated = true;
   const authResult: WebSearchAuthValues = {};
   /** A deployment Keenable key kept from a user's search URL, still usable by the Keenable scraper. */

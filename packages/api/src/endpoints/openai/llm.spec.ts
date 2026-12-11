@@ -1,3 +1,4 @@
+import { Providers, getChatModelClass } from '@librechat/agents';
 import {
   Verbosity,
   EModelEndpoint,
@@ -57,6 +58,72 @@ describe('getOpenAILLMConfig', () => {
       expect(result.llmConfig).toHaveProperty('maxTokens', 4096);
       expect(result.llmConfig).not.toHaveProperty('max_tokens');
     });
+
+    it.each([0, 0.8])('forwards the conversation top_p value %s to the model request', (top_p) => {
+      const { llmConfig } = getOpenAILLMConfig({
+        apiKey: 'test-api-key',
+        streaming: true,
+        endpoint: 'custom-provider',
+        modelOptions: { model: 'local-model', top_p },
+      });
+      const ChatModel = getChatModelClass(Providers.OPENAI);
+      const model = new ChatModel({ ...llmConfig, verbosity: undefined });
+
+      expect(model.invocationParams().top_p).toBe(top_p);
+      expect(llmConfig).not.toHaveProperty('top_p');
+    });
+
+    it('preserves explicit topP when both sampling spellings are provided', () => {
+      const { llmConfig } = getOpenAILLMConfig({
+        apiKey: 'test-api-key',
+        streaming: true,
+        modelOptions: { model: 'local-model', top_p: 0.8, topP: 0.9 },
+      });
+
+      expect(llmConfig.topP).toBe(0.9);
+      expect(llmConfig).not.toHaveProperty('top_p');
+    });
+
+    it('uses conversation top_p before defaults while preserving administrator overrides', () => {
+      const options = {
+        apiKey: 'test-api-key',
+        streaming: true,
+        modelOptions: { model: 'local-model', top_p: 0.8 },
+        defaultParams: { topP: 0.95 },
+      };
+
+      expect(getOpenAILLMConfig(options).llmConfig.topP).toBe(0.8);
+      expect(getOpenAILLMConfig({ ...options, addParams: { topP: 0.6 } }).llmConfig.topP).toBe(0.6);
+    });
+
+    it.each(['top_p', 'topP'])('honors %s exclusions after normalizing top_p', (param) => {
+      const { llmConfig } = getOpenAILLMConfig({
+        apiKey: 'test-api-key',
+        streaming: true,
+        modelOptions: { model: 'local-model', top_p: 0.8 },
+        addParams: { top_p: 0.7 },
+        dropParams: [param],
+      });
+      const ChatModel = getChatModelClass(Providers.OPENAI);
+      const model = new ChatModel({ ...llmConfig, verbosity: undefined });
+
+      expect(model.invocationParams().top_p).toBeUndefined();
+    });
+
+    it.each(['o3', 'gpt-4o-search-preview'])(
+      'does not forward normalized top_p to unsupported model %s',
+      (modelName) => {
+        const { llmConfig } = getOpenAILLMConfig({
+          apiKey: 'test-api-key',
+          streaming: true,
+          modelOptions: { model: modelName, top_p: 0.8 },
+        });
+        const ChatModel = getChatModelClass(Providers.OPENAI);
+        const model = new ChatModel({ ...llmConfig, verbosity: undefined });
+
+        expect(model.invocationParams().top_p).toBeUndefined();
+      },
+    );
   });
 
   describe('Empty String Handling (Issue Fix)', () => {

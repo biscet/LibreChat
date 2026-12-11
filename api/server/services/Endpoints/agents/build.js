@@ -1,5 +1,5 @@
 const { logger } = require('@librechat/data-schemas');
-const { loadAgent: loadAgentFn } = require('@librechat/api');
+const { loadAgent: loadAgentFn, resolveToolRoleGrants } = require('@librechat/api');
 const { isAgentsEndpoint, removeNullishValues, Constants } = require('librechat-data-provider');
 const { getMCPServerTools } = require('~/server/services/Config');
 const { getAccessibleMCPServers } = require('~/server/services/MCP');
@@ -7,6 +7,8 @@ const db = require('~/models');
 
 const loadAgent = (params) =>
   loadAgentFn(params, {
+    resolveToolRoleGrants: () =>
+      resolveToolRoleGrants({ req: params.req, getRoleByName: db.getRoleByName }),
     getAgent: db.getAgentWithVersionCount,
     getMCPServerTools,
     getAccessibleMCPServers,

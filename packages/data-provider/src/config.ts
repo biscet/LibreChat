@@ -4199,7 +4199,26 @@ export function normalizeSearxngEngines(engines?: string | string[]): string | u
   return normalized.length ? normalized.join(',') : undefined;
 }
 
+export const MCP_FIRST_QUERY_MAX_CHARS_DEFAULT = 2048;
+
 export const webSearchSchema = z.object({
+  /** Route the web-search control through this MCP server instead of native search providers. */
+  mcpServer: z.string().trim().min(1).optional(),
+  /** Preserve the first new-chat question in the first foreground MCP search. */
+  mcpFirstQuery: z
+    .object({
+      toolName: z.string().trim().min(1),
+      queryKey: z.string().trim().min(1),
+      maxQueryChars: z.number().int().positive().default(MCP_FIRST_QUERY_MAX_CHARS_DEFAULT),
+      /** Plan a visible first search before the model runs, using the normal tool executor. */
+      presearch: z
+        .object({
+          enabled: z.boolean().default(false),
+          extraArgs: z.record(z.string(), z.unknown()).optional(),
+        })
+        .optional(),
+    })
+    .optional(),
   allowedAddresses: allowedAddressesSchema,
   serperApiKey: z.string().optional().default('${SERPER_API_KEY}'),
   serperApiKeyPreview: apiKeyPreviewSchema,

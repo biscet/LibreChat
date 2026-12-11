@@ -6,8 +6,8 @@ import { HTML5Backend } from 'react-dnd-html5-backend';
 import { Toast, ToastViewport, ToastProvider, useInputModality } from '@librechat/client';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
 import { FilesHostProvider, appFilesHost } from '~/Providers/FilesHostContext';
+import { ScreenshotProvider, useApiErrorBoundary, useLocalize } from './hooks';
 import Direction, { ToastSwipeProvider } from '~/Providers/Direction';
-import { ScreenshotProvider, useApiErrorBoundary } from './hooks';
 import WakeLockManager from '~/components/System/WakeLockManager';
 import QueryDevtoolsGate from '~/components/QueryDevtoolsGate';
 import LanguageSync from '~/components/System/LanguageSync';
@@ -21,6 +21,7 @@ import '~/Providers/MessagePartsHostContext';
 import '~/Providers/SubagentsHostContext';
 
 const App = () => {
+  const localize = useLocalize();
   const { setError } = useApiErrorBoundary();
   useInputModality();
 
@@ -89,7 +90,7 @@ const App = () => {
                     <WakeLockManager />
                     <QueryDevtoolsGate />
                     <Toast />
-                    <ToastViewport />
+                    <ToastViewport label={localize('com_ui_notifications_region')} />
                   </DndProvider>
                 </ToastProvider>
               </ToastSwipeProvider>
