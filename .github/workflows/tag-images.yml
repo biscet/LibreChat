@@ -62,6 +62,8 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
   publish:
+    # This fork publishes source releases and builds locally with compose.fork.yaml.
+    if: github.repository != 'biscet/LibreChat'
     needs: resolve-tags
     uses: ./.github/workflows/docker-publish.yml
     with:

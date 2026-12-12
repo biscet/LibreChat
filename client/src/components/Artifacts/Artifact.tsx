@@ -5,14 +5,14 @@ import { useSetRecoilState } from 'recoil';
 import { useLocation } from 'react-router-dom';
 import type { Pluggable } from 'unified';
 import type { Artifact } from '~/common';
+import { isMarkdownArtifactType, normalizeArtifactType } from '~/utils/artifacts';
 import { useMessageContext, useArtifactContext } from '~/Providers';
 import { logger, extractContent, isArtifactRoute } from '~/utils';
-import { normalizeArtifactType } from '~/utils/artifacts';
 import { artifactsState } from '~/store/artifacts';
 import ArtifactButton from './ArtifactButton';
 
 export const artifactPlugin: Pluggable = () => {
-  return (tree) => {
+  return (tree, file) => {
     visit(tree, ['textDirective', 'leafDirective', 'containerDirective'], (node, index, parent) => {
       if (node.type === 'textDirective') {
         const replacementText = `:${node.name}`;
@@ -26,9 +26,32 @@ export const artifactPlugin: Pluggable = () => {
       if (node.name !== 'artifact') {
         return;
       }
+      let markdownSource: string | undefined;
+      if (node.type === 'containerDirective' && isMarkdownArtifactType(node.attributes?.type)) {
+        const [child] = node.children;
+        if (node.children.length === 1 && child?.type === 'code') {
+          markdownSource = `${child.value}\n`;
+        } else if (parent?.type === 'root') {
+          const start = node.position?.start.offset;
+          const end = node.position?.end.offset;
+          if (start != null && end != null) {
+            const directive = file.toString().slice(start, end);
+            const openingLineEnd = directive.indexOf('\n');
+            if (openingLineEnd !== -1) {
+              markdownSource = directive
+                .slice(openingLineEnd + 1)
+                .replace(/(^|\n)[ \t]*:{3,}[ \t]*\r?$/, '$1');
+            }
+          }
+        }
+      }
+
       node.data = {
         hName: node.name,
-        hProperties: node.attributes,
+        hProperties: {
+          ...node.attributes,
+          'data-markdown-source': markdownSource,
+        },
         ...node.data,
       };
       return node;
@@ -42,10 +65,12 @@ const defaultIdentifier = 'lc-no-identifier';
 
 export function Artifact({
   node: _node,
+  'data-markdown-source': markdownSource,
   ...props
 }: Artifact & {
   children: React.ReactNode | { props: { children: React.ReactNode } };
   node: unknown;
+  'data-markdown-source'?: string;
 }) {
   const location = useLocation();
   const { messageId } = useMessageContext();
@@ -62,7 +87,7 @@ export function Artifact({
   );
 
   const updateArtifact = useCallback(() => {
-    const content = extractContent(props.children);
+    const content = markdownSource ?? extractContent(props.children);
     logger.log('artifacts', 'updateArtifact: content.length', content.length);
 
     const title = props.title ?? defaultTitle;
@@ -110,6 +135,7 @@ export function Artifact({
       setArtifact(currentArtifact);
     });
   }, [
+    markdownSource,
     props.type,
     props.title,
     setArtifacts,

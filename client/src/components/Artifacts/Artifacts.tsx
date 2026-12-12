@@ -23,6 +23,7 @@ import {
   isCodeOnlyArtifact,
   isPreviewOnlyArtifact,
   normalizeArtifactType,
+  isMarkdownArtifactType,
 } from '~/utils/artifacts';
 import { copyWithinDocument, openUndockedWindow, prepareUndockedDocument } from './undockedWindow';
 import { artifactsOpenedArtifactId, artifactsPaneFocusRequest, undockedArtifacts } from './state';
@@ -193,6 +194,7 @@ export default function Artifacts() {
       : null;
   const isMermaidArtifact =
     normalizeArtifactType(currentArtifact?.type ?? '') === TOOL_ARTIFACT_TYPES.MERMAID;
+  const hasSandboxPreview = !isMermaidArtifact && !isMarkdownArtifactType(currentArtifact?.type);
 
   const closeArtifacts = useCallback(() => {
     if (isMobile) {
@@ -553,10 +555,7 @@ export default function Artifacts() {
                 isVisible && !isClosing ? 'translate-x-0 opacity-100' : 'translate-x-2 opacity-0',
               )}
             >
-              {/* Refresh drives the Sandpack preview client; the Mermaid
-                  renderer has no such client and offers its own retry, so the
-                  action would spin over an unchanged diagram. */}
-              {displayedTab === 'preview' && !isMermaidArtifact && (
+              {displayedTab === 'preview' && hasSandboxPreview && (
                 <Button
                   size="icon"
                   variant="ghost"

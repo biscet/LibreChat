@@ -2,7 +2,7 @@
 
 # LibreChat for local inference
 
-**English** · [Русский](README.ru.md) · [Upstream v0.8.9](https://github.com/LibreChat-AI/LibreChat/releases/tag/v0.8.9) · [MIT license](LICENSE)
+**English** · [Русский](README.ru.md) · [v0.8.10](https://github.com/biscet/LibreChat/releases/tag/v0.8.10) · [Upstream v0.8.9](https://github.com/LibreChat-AI/LibreChat/releases/tag/v0.8.9) · [MIT license](LICENSE)
 
 This fork of LibreChat adds context accounting for OpenAI-compatible servers, optional scheduling for two-slot inference, and first-turn web search through MCP. It includes an expanded Russian translation. Bring your own models, endpoints and LibreChat configuration.
 
@@ -33,6 +33,13 @@ This fork of LibreChat adds context accounting for OpenAI-compatible servers, op
 | Search the original question | Set `webSearch.mcpFirstQuery.toolName` and `queryKey` to send the user’s wording verbatim on the first matching search in a new chat. `maxQueryChars` defaults to 2,048. If the model proposes different wording, the tool result records both queries. Follow-up searches can refine the wording. |
 | Search before the first answer | With `mcpFirstQuery.presearch.enabled` and web search switched on in a new chat, LibreChat can issue a visible search call before the first model response on Chat Completions. Supply additional tool arguments through `presearch.extraArgs`. The usual executor handles filtering and cancellation. The selected preset skips this step for a standalone greeting or an explicit final request to skip search. Subagents, summaries and resumed runs keep their normal behavior. |
 | Load tool schemas on demand | With deferred tools enabled, `THUNDER_DEFER_MCP_SERVERS` lists the MCP servers whose schemas can stay out of the initial prompt until needed. This and the greeting rule apply to the preset selected by `THUNDER_QWEN_PRESET` on the configured model and endpoint. Explicit per-tool settings take precedence. |
+
+### Markdown artifacts
+
+| Feature | Behavior |
+| --- | --- |
+| Markdown preview over LAN HTTP | The browser renders Markdown directly. Saved artifacts without an outer code fence retain their headings, links and images. |
+| Draft validation before the final answer | The built-in artifact prompt asks the model to run `validate_markdown_artifact` on its draft. The tool reports the line and format issue so the model can revise and recheck the draft before sending it. |
 
 ### Diagnostics, interface and deployment
 

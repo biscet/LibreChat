@@ -122,6 +122,7 @@ import {
 } from './files/runtime';
 import { resolveToolApprovalPolicy, exemptAskUserQuestionFromApproval } from '~/agents/hitl/policy';
 import { applyCustomHandoffPromptKeyCompatibility } from '~/agents/handoffPromptKeyCompatibility';
+import { createMarkdownArtifactTool, usesMarkdownArtifactValidation } from '~/artifacts/markdown';
 import { stripIntentFromToolRegistry, stripIntentFromToolDefinitions } from '~/agents/intent';
 import { createAgentToolApprovalSession, bindRunToolApprovalSession } from './hitl/modes';
 import { resolveConfigHeaders, resolveModelHeaders, mergeHeaders } from '~/utils/headers';
@@ -2770,7 +2771,9 @@ export async function createRun({
      * admin-disabled) it is stripped fail-closed with no replacement.
      */
     let tools = agent.tools;
-    let graphTools: GenericTool[] | undefined;
+    let graphTools: GenericTool[] | undefined = usesMarkdownArtifactValidation(agent.artifacts)
+      ? [createMarkdownArtifactTool()]
+      : undefined;
     if (agentRequestsAskUserQuestion(agent)) {
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
@@ -2782,6 +2785,7 @@ export async function createRun({
       }
       if (hitlCapable && !isSubagent && !askToolAdminDisabled) {
         graphTools = [
+          ...(graphTools ?? []),
           createAskUserQuestionTool(toolInputValidationErrors) as unknown as GenericTool,
         ];
       }

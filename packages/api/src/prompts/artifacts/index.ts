@@ -1,4 +1,5 @@
 import { EModelEndpoint, ArtifactModes, artifactUIComponents } from 'librechat-data-provider';
+import { VALIDATE_MARKDOWN_ARTIFACT } from '~/artifacts/markdown';
 import { generateShadcnPrompt } from './generate';
 import { components } from './components';
 
@@ -28,6 +29,8 @@ Use exactly one of these types. Other code (scripts, JSON, CSS, backend or proje
 - \`image/svg+xml\`: one \`<svg>\` element with a \`viewBox\` so it scales to the panel.
 - \`application/vnd.mermaid\`: Mermaid diagram source only.
 - \`text/markdown\`: a Markdown document. Raw HTML, math, and Mermaid are not rendered in it.
+
+Before writing a Markdown artifact in the chat, send the complete draft to ${VALIDATE_MARKDOWN_ARTIFACT}. If the tool finds an issue, fix it and recheck the draft before answering. Publish the exact checked draft in the final answer. If you cannot complete the check, use ordinary Markdown in the chat. Ordinary Markdown does not need this tool.
 
 Draw placeholder images with inline SVG or CSS instead of placeholder-service URLs, which don't return images.
 
