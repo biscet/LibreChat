@@ -42,17 +42,19 @@ function hasMixedScripts(word: string): boolean {
 const MAX_EXAMPLES = 8;
 const MAX_WORD_LENGTH = 48;
 
-type Finding = { word: string; line: number; offset?: number; hint: string };
+type Finding = { word: string; line: number; offset?: number; text: string; index: number };
 
-function spellingHint(word: string, text: string, index: number): string {
+function precedingWords(text: string, index: number): string | undefined {
+  const before = text.slice(Math.max(0, index - MAX_WORD_LENGTH), index);
+  return before.match(/(?:[\p{L}\p{M}]+[ \t]+){0,2}[\p{L}\p{M}]*\p{Ll}[ \t]+$/u)?.[0];
+}
+
+function spellingHint({ word, text, index }: Finding): string {
   const hints: string[] = [];
   if (/^\p{Lu}/u.test(word)) {
-    const before = text.slice(Math.max(0, index - MAX_WORD_LENGTH), index);
-    const context = before.match(/(?:[\p{L}\p{M}]+[ \t]+){0,2}[\p{L}\p{M}]*\p{Ll}[ \t]+$/u);
+    const context = precedingWords(text, index);
     if (context) {
-      hints.push(
-        `mid-sentence “${context[0]}___”: use lowercase unless capitalization is required`,
-      );
+      hints.push(`mid-sentence “${context}___”: use lowercase unless capitalization is required`);
     }
   }
   // Provide evidence from this paragraph, never an automatic transliteration.
@@ -119,7 +121,8 @@ export function checkScripts(body: string, firstLine = 1, title?: string) {
       examples.set(word, {
         word,
         line,
-        hint: word.length > MAX_WORD_LENGTH ? '' : spellingHint(word, text, index),
+        text,
+        index,
         offset: offset == null || word.length > MAX_WORD_LENGTH ? undefined : offset + index,
       });
     }
@@ -135,8 +138,10 @@ export function checkScripts(body: string, firstLine = 1, title?: string) {
   const findings = Array.from(examples.values());
   const feedback = [
     'Check these words for accidental changes of writing system:',
-    ...findings.map(({ line, word, hint }) =>
-      word.length > MAX_WORD_LENGTH ? `Line ${line}` : `Line ${line}: ${word}${hint}`,
+    ...findings.map((item) =>
+      item.word.length > MAX_WORD_LENGTH
+        ? `Line ${item.line}`
+        : `Line ${item.line}: ${item.word}${spellingHint(item)}`,
     ),
     truncated ? 'More words are affected. Check the entire draft.' : undefined,
     'Check all occurrences. Use nearby spelling and sentence case. Preserve intentional spellings, names, code and URLs.',
@@ -147,14 +152,89 @@ export function checkScripts(body: string, firstLine = 1, title?: string) {
   return { feedback, edits: editable ? findings : undefined };
 }
 
-export type PendingEdits = { body: string; findings: Finding[] };
+// A clean script check alone cannot catch a letter lost during the repair.
+// Look only at visible words in the same Markdown text node. Require a unique
+// match with one extra internal letter, keeping the prefix and ending intact.
+type SpellingMatch = { spelling: string; letter: string };
+
+function missingLetter(word: string, text: string): SpellingMatch | undefined {
+  const lower = word.toLowerCase().normalize();
+  const letters = Array.from(lower);
+  if (letters.length < 5) return;
+  const prefix = letters.slice(0, 2).join('');
+  const suffix = letters.slice(-2).join('');
+  let candidate: SpellingMatch | undefined;
+  for (const [other] of text.matchAll(/[\p{L}\p{M}]+/gu)) {
+    if (other.length > MAX_WORD_LENGTH) continue;
+    const value = other.normalize();
+    if (value.toLowerCase() === lower) return;
+    if (/\p{Lu}/u.test(value) || !value.startsWith(prefix) || !value.endsWith(suffix)) continue;
+    const chars = Array.from(value);
+    if (chars.length !== letters.length + 1 || hasMixedScripts(value)) continue;
+    const missing = letters.findIndex((letter, i) => letter !== chars[i]);
+    if (missing < 2 || !/\p{L}/u.test(chars[missing])) continue;
+    if (chars.slice(missing + 1).join('') !== letters.slice(missing).join('')) continue;
+    if (candidate && candidate.spelling !== value) return;
+    candidate = { spelling: value, letter: chars[missing] };
+  }
+  return candidate;
+}
+
+type WordChoice = {
+  word: string;
+  line: number;
+  offset: number;
+  alternative: string;
+  reason: string;
+};
+
+function wordChoice(
+  { word, text, index, line }: Finding,
+  replacement: string,
+  offset: number,
+): WordChoice | undefined {
+  if (!/^\p{Lu}?[\p{Ll}\p{Lo}\p{M}]+$/u.test(replacement) || hasMixedScripts(replacement)) return;
+  const original = Array.from(word);
+  const repaired = Array.from(replacement);
+  // A single substituted letter already explains the damage. Looking for a
+  // longer form here could turn "desert" into "dessert" in the same paragraph.
+  if (
+    original.length === repaired.length &&
+    original.filter((letter, i) => letter !== repaired[i]).length === 1
+  ) {
+    return;
+  }
+  const nearby = missingLetter(replacement, text);
+  const titleCase = /^\p{Lu}/u.test(replacement);
+  // A changed initial script can carry stray capitalization into the middle
+  // of a sentence. Leave the final choice to the model for names and nouns.
+  const context =
+    titleCase && hasMixedScripts(original[0] + repaired[0])
+      ? precedingWords(text, index)
+      : undefined;
+  if (!nearby && !context) return;
+  let alternative = nearby?.spelling ?? replacement;
+  if (context) {
+    alternative = alternative.toLowerCase();
+  } else if (titleCase) {
+    alternative = alternative.replace(/^\p{L}/u, (first) => first.toUpperCase());
+  }
+  if (alternative === replacement) return;
+  const reason = nearby
+    ? `the draft already uses “${nearby.spelling}” with “${nearby.letter}”. Match that spelling for the same term`
+    : `mid-sentence “${context}___”`;
+  return { word: replacement, line, offset, alternative, reason };
+}
+
+export type PendingEdits = { body: string; findings: Finding[] | WordChoice[] };
 
 /** Apply only the reported spans, in source order. Never search and replace globally. */
 export function replaceWords(
   { body, findings }: PendingEdits,
   replacements: string[],
-): string | undefined {
-  if (replacements.length !== findings.length) return;
+): { body: string; choices: WordChoice[]; confirmed?: string[] } | undefined {
+  if (!findings.length || replacements.length !== findings.length) return;
+  const choices: WordChoice[] = [];
   let result = '';
   let cursor = 0;
   for (const [index, { word, offset }] of findings.entries()) {
@@ -170,8 +250,21 @@ export function replaceWords(
     ) {
       return;
     }
-    result += body.slice(cursor, offset) + replacement;
+    result += body.slice(cursor, offset);
+    const item = findings[index];
+    if ('alternative' in item) {
+      // Choices cannot recursively trigger another round of suggestions.
+      if (replacement !== word && replacement !== item.alternative) return;
+    } else {
+      const choice = wordChoice(item, replacement, result.length);
+      if (choice) choices.push(choice);
+    }
+    result += replacement;
     cursor = offset + word.length;
   }
-  return result + body.slice(cursor);
+  return {
+    body: result + body.slice(cursor),
+    choices,
+    confirmed: 'alternative' in findings[0] ? replacements : undefined,
+  };
 }

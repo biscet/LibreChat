@@ -207,6 +207,79 @@ describe('Markdown artifact validation', () => {
     );
   });
 
+  it('confirms just the uncertain repairs at the updated offsets and rechecks the exact artifact', async () => {
+    const tool = createMarkdownArtifactTool();
+    const draft = fenced(
+      '🍋 а剩余酱汁 выпарим. На ужин Cuрица. Лёгкая кислинка. Кисinka важна.\n\n' +
+        '[Источник](https://example.org/Кисинка) и `Курица`.',
+    );
+    await tool.invoke({ draft });
+    const result = await tool.invoke({
+      revision: 1,
+      replacements: ['а оставшийся маринад', 'Курица', 'Кисинка'],
+    });
+    expect(result).toContain('Line 3: “Курица” → “курица”');
+    expect(result).toContain('“Кисинка” → “Кислинка”');
+    expect(result).toContain('“кислинка” with “л”');
+    expect(result).toContain('revision=2');
+    expect(result).toContain('replacements=["курица","Кислинка"]');
+    expect(result).not.toContain('Check passed');
+    const edits = { revision: 2, replacements: ['курица', 'Кислинка'] };
+    await expect(tool.invoke({ ...edits, revision: 1 })).resolves.toContain('No matching');
+    await expect(tool.invoke({ ...edits, replacements: ['курица', 'Лимон'] })).resolves.toContain(
+      'Invalid',
+    );
+    const answer = await tool.invoke(edits);
+    const expected = draft
+      .replace('а剩余酱汁', 'а оставшийся маринад')
+      .replace('Cuрица', 'курица')
+      .replace('Кисinka', 'Кислинка');
+    expect(answer.endsWith(expected)).toBe(true);
+    await expect(tool.invoke(edits)).resolves.toContain('No matching');
+  });
+
+  it.each([
+    ['The delivery address. Check the addrеss.', 'adress', 'address'],
+    ['Voici la recette. Cette recеtte est facile.', 'recete', 'recette'],
+    ['Vuelve mañana. Vuelve mañаna.', 'mañna', 'mañana'],
+    ['Το καλάθι. Το καλaθι.', 'καάθι', 'καλάθι'],
+  ])('offers a unique missing internal letter in %s', async (draft, replacement, alternative) => {
+    const tool = createMarkdownArtifactTool();
+    await tool.invoke({ draft, format: 'prose' });
+    const response = await tool.invoke({ revision: 1, replacements: [replacement] });
+    expect(response).toContain(`“${replacement}” → “${alternative}”`);
+  });
+
+  it('allows declining a suggestion for a name without asking again', async () => {
+    const tool = createMarkdownArtifactTool();
+    await tool.invoke({ draft: 'Наш город Moсква.', format: 'prose' });
+    const result = await tool.invoke({ revision: 1, replacements: ['Москва'] });
+    expect(result).toContain('revision=2');
+    const answer = await tool.invoke({ revision: 2, replacements: ['Москва'] });
+    expect(answer.endsWith('Наш город Москва.')).toBe(true);
+    expect(answer).not.toContain('revision=');
+  });
+
+  it.each([
+    ['Meet Alеx.', 'Alex'],
+    ['Wir kaufen Brоt.', 'Brot'],
+    ['Моя страна Pоссия.', 'Россия'],
+    ['The repоrt matches other reports.', 'report'],
+    ['A dessert is sweet. A deѕert is dry.', 'desert'],
+    ['The addrеss.\n\nCheck the address.', 'adress'],
+    ['See `address` and [page](https://example.org/address) for the addrеss.', 'adress'],
+    ['An addrеss, an adress and an address.', 'adress'],
+    ['Check the abсdе between abxcde and abycde.', 'abcde'],
+    ['Use OpеnAI and Python.', 'OpenAI'],
+  ])('does not ask for a decision without clear evidence in %s', async (draft, replacement) => {
+    const tool = createMarkdownArtifactTool();
+    const response = await tool.invoke({ draft, format: 'prose' });
+    expect(response).toContain('revision=1');
+    const answer = await tool.invoke({ revision: 1, replacements: [replacement] });
+    expect(answer).toContain('Check passed');
+    expect(answer).not.toContain('revision=');
+  });
+
   it('keeps the rest of unspaced text and checks the requested format', async () => {
     const tool = createMarkdownArtifactTool();
     const draft = '私は日本Ж語を勉強しています。OpenAIのAPIを使います。';
@@ -319,11 +392,11 @@ describe('Markdown artifact validation', () => {
     },
   );
 
-  it.each(['complete draft', 'word edits'])(
+  it.each(['complete draft', 'word edits', 'word confirmation'])(
     'checks structure and spelling in the graph using %s',
     async (mode) => {
-      const mixed = fenced('# Cuрица\n\nКисinka');
-      const corrected = fenced('# Курица\n\nКислинка');
+      const mixed = fenced('# Cuрица\n\nЛёгкая кислинка. Кисinka важна.');
+      const corrected = fenced('# Курица\n\nЛёгкая кислинка. Кислинка важна.');
       jest.replaceProperty(process, 'env', { ...process.env, OPENAI_API_KEY: 'fixture' });
       const run = await createRun({
         signal: new AbortController().signal,
@@ -362,16 +435,23 @@ describe('Markdown artifact validation', () => {
           if (feedback.includes('structure is valid') || feedback.includes('Check passed'))
             return new AIMessageChunk(corrected);
           const draft = feedback ? mixed : unfenced;
+          let args: { draft: string } | { revision: number; replacements: string[] } = { draft };
+          if (feedback.includes('revision=3')) {
+            args = { revision: 3, replacements: ['Кислинка'] };
+          } else if (feedback.includes('Cuрица')) {
+            const spelling = mode === 'word confirmation' ? 'Кисинка' : 'Кислинка';
+            args =
+              mode === 'complete draft'
+                ? { draft: corrected }
+                : { revision: 2, replacements: ['Курица', spelling] };
+          }
           return new AIMessageChunk({
             content: '',
             tool_calls: [
               {
                 id: `check-${modelTurns.length}`,
                 name: VALIDATE_MARKDOWN_ARTIFACT,
-                args:
-                  mode === 'word edits' && feedback.includes('Cuрица')
-                    ? { revision: 2, replacements: ['Курица', 'Кислинка'] }
-                    : { draft: feedback.includes('Cuрица') ? corrected : draft },
+                args,
               },
             ],
           });
@@ -387,7 +467,8 @@ describe('Markdown artifact validation', () => {
         '',
         expect.stringContaining('Line 2'),
         expect.stringContaining('Line 3: Cuрица'),
-        expect.stringContaining(mode === 'word edits' ? corrected : 'structure is valid'),
+        ...(mode === 'word confirmation' ? [expect.stringContaining('revision=3')] : []),
+        expect.stringContaining(mode === 'complete draft' ? 'structure is valid' : corrected),
       ]);
     },
   );

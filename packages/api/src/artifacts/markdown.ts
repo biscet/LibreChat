@@ -132,12 +132,28 @@ export function createMarkdownArtifactTool() {
   let revision = 0;
   let pending: (PendingEdits & CheckedDraft) | undefined;
 
-  const review = (source: CheckedDraft, afterEdits: boolean): string => {
+  const review = (source: CheckedDraft, edits?: ReturnType<typeof replaceWords>): string => {
     const { body, title } = source;
     const result = checkScripts(body, title == null ? 1 : 3, title);
     if (!result) {
-      if (afterEdits) {
-        return `Check passed. No further tool calls needed. Return this exact text with all URLs and code intact.\n\n${source.prefix}${body}${source.suffix}`;
+      if (edits?.choices.length) {
+        const { choices } = edits;
+        pending = { ...source, findings: choices };
+        const proposed = choices.map(({ alternative }) => alternative);
+        return [
+          'The scripts now match. Check these possible typos in your replacements:',
+          ...choices.map(
+            ({ line, word, alternative, reason }) =>
+              `Line ${line}: “${word}” → “${alternative}” (${reason})`,
+          ),
+          `Confirm only these words with revision=${revision} and replacements=${JSON.stringify(proposed)}. For each item, use the proposed form if it fits or keep your original word for names, intentional spelling or required capitals. Omit draft and format. The tool will return the complete text.`,
+        ].join('\n');
+      }
+      if (edits) {
+        const reminder = edits.confirmed
+          ? ` Preserve the exact spelling and case you just confirmed: ${JSON.stringify(edits.confirmed)}.`
+          : '';
+        return `Check passed.${reminder} No further tool calls needed. Return this exact text with all URLs and code intact.\n\n${source.prefix}${body}${source.suffix}`;
       }
       return title == null
         ? 'No mixed-script words found. Use the checked text in your reply.'
@@ -158,8 +174,8 @@ export function createMarkdownArtifactTool() {
 
   return tool(
     ({ draft, format, revision: requested, replacements }) => {
-      const afterEdits = requested != null || replacements != null;
-      if (afterEdits) {
+      let edits: ReturnType<typeof replaceWords>;
+      if (requested != null || replacements != null) {
         if (
           !pending ||
           requested !== revision ||
@@ -169,15 +185,18 @@ export function createMarkdownArtifactTool() {
         ) {
           return 'No matching word check. Send the complete draft and its format without revision or replacements.';
         }
-        const corrected = replaceWords(pending, replacements);
-        if (corrected == null) {
+        edits = replaceWords(pending, replacements);
+        if (edits == null) {
+          if ('alternative' in pending.findings[0]) {
+            return 'Invalid confirmation. For each item in order, send either the proposed word or your original replacement using the same revision.';
+          }
           return 'Invalid replacement list. Replace each entire marked span in order, preserving surrounding words. For large deletions, check the complete corrected draft.';
         }
-        if (corrected === pending.body) {
+        if (edits.body === pending.body && !edits.confirmed) {
           pending = undefined;
           return 'No changes applied. Keep intentional spellings. For further corrections, send the complete revised draft.';
         }
-        draft = pending.prefix + corrected + pending.suffix;
+        draft = pending.prefix + edits.body + pending.suffix;
         format = pending.title == null ? 'prose' : 'artifact';
       }
 
@@ -185,13 +204,13 @@ export function createMarkdownArtifactTool() {
       revision++;
       if (!draft) return 'Send the complete draft to check.';
       if (format === 'prose' && !draft.trimStart().startsWith(':::artifact')) {
-        return review({ body: draft, prefix: '', suffix: '' }, afterEdits);
+        return review({ body: draft, prefix: '', suffix: '' }, edits);
       }
       const validation = checkDraft(draft);
       if (!validation.ok) {
         return `Line ${validation.line}: ${validation.issue} Fix the draft and run this check again before answering.`;
       }
-      return review(validation, afterEdits);
+      return review(validation, edits);
     },
     {
       name: VALIDATE_MARKDOWN_ARTIFACT,
