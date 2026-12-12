@@ -81,6 +81,53 @@ describe('Markdown artifact validation', () => {
     );
   });
 
+  it.each([
+    'chicκen',
+    'recеtte',
+    'co菜oking',
+    'Ελλaδα',
+    'مرحbا',
+    'שלוmם',
+    'नमsते',
+    'ข้อaมูล',
+    'नमস্কার',
+    '日本Ж語',
+    '한Γ국어',
+    'teაst',
+    '中a文',
+  ])('flags a script switch inside %s in ordinary prose', async (word) => {
+    const draft = `First paragraph.\n\n${word}.`;
+    const result = await createMarkdownArtifactTool().invoke({ draft, format: 'prose' });
+    expect(result).toContain(`Line 3: ${word}`);
+    expect(result).not.toMatch(/Cyrillic|Russian/);
+  });
+
+  it('allows diacritics, separate languages and customary script combinations', async () => {
+    const draft = fenced(
+      [
+        'Cafe\u0301, Oʻzbek, हिन्दी, বাংলা, العَرَبِيَّة, שָׁלוֹם, Ελλάδα, ქართული.',
+        '日本語のメニュー、OpenAIのAPI、iPhoneを使う。 我用Python写代码。AI模型。',
+        '한국어와漢字, 서울시AI정책, 漢字ㄏㄢˋ, 台灣。',
+        '[Recette](https://example.org/aβ) ![صورة](aあ.jpg) `fooΔtest`',
+      ].join('\n'),
+    );
+    await expect(createMarkdownArtifactTool().invoke({ draft })).resolves.toContain(
+      'structure is valid',
+    );
+  });
+
+  it('reports the title and visible text without Cyrillic in an artifact', async () => {
+    const draft = fenced('[chicκen](https://example.org/aβ) ![مرحbا](aあ.jpg)').replace(
+      'title="Recipes"',
+      'title="Rεcipes"',
+    );
+    const result = await createMarkdownArtifactTool().invoke({ draft });
+    expect(result).toContain('Line 1: Rεcipes');
+    expect(result).toContain('Line 3: chicκen');
+    expect(result).toContain('Line 3: مرحbا');
+    expect(result).not.toMatch(/aβ|aあ/);
+  });
+
   it('checks ordinary prose on request without bypassing artifact validation', async () => {
     const tool = createMarkdownArtifactTool();
     const draft = 'Первый абзац.\n\nКисinka в соусе.';

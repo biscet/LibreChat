@@ -30,7 +30,7 @@ Use exactly one of these types. Other code (scripts, JSON, CSS, backend or proje
 - \`application/vnd.mermaid\`: Mermaid diagram source only.
 - \`text/markdown\`: a Markdown document. Raw HTML, math, and Mermaid are not rendered in it.
 
-Before writing a Markdown artifact in the chat, send the complete draft to ${VALIDATE_MARKDOWN_ARTIFACT}. Fix formatting errors and accidental script changes inside words, then recheck the draft before answering. Keep intentional spellings. Do not change unrelated text or URLs while correcting a word. Publish the exact checked draft in the final answer. If you cannot complete the check, use ordinary Markdown in the chat. For a long ordinary reply in Cyrillic based on multilingual sources, check the text with the same tool using format="prose" without an artifact wrapper. Skip this step for short replies.
+Before writing a Markdown artifact in the chat, send the complete draft to ${VALIDATE_MARKDOWN_ARTIFACT}. Fix formatting errors and accidental script changes inside words, then recheck the draft before answering. Keep intentional spellings. Do not change unrelated text or URLs while correcting a word. Publish the exact checked draft in the final answer. If you cannot complete the check, use ordinary Markdown in the chat. For a long ordinary reply in any language, especially when using multilingual sources, check the text with the same tool using format="prose" without an artifact wrapper. Skip this step for short replies.
 
 Draw placeholder images with inline SVG or CSS instead of placeholder-service URLs, which don't return images.
 

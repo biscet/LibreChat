@@ -26,8 +26,9 @@ describe('generateArtifactsPrompt', () => {
     ).toBeNull();
   });
 
-  it('distinguishes a long Cyrillic reply from an artifact draft', () => {
+  it('requests a prose check for long replies in any language', () => {
     expect(defaultPrompt).toContain('validate_markdown_artifact');
+    expect(defaultPrompt).toContain('long ordinary reply in any language');
     expect(defaultPrompt).toContain('format="prose" without an artifact wrapper');
     expect(defaultPrompt).toContain('Skip this step for short replies');
   });
