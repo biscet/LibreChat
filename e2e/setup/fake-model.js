@@ -116,6 +116,7 @@ const GATEWAY_ERROR_MARKER = 'E2E_GATEWAY_ERROR:';
 const BARE_GATEWAY_ERROR_MARKER = 'E2E_BARE_GATEWAY_ERROR:';
 const GATEWAY_ERROR_STATUS = { MODEL_RATE_LIMIT: 429, MODEL_NOT_FOUND: 404 };
 const MARKDOWN_REPLY_MARKER = 'E2E_MARKDOWN_REPLY';
+const MARKDOWN_REPAIR_MARKER = 'E2E_MARKDOWN_REPAIR';
 /** Display and inline math, so a spec can tell KaTeX rendered (it loads on first need). */
 const MATH_REPLY_MARKER = 'E2E_MATH_REPLY';
 const STREAMING_MARKDOWN_REPLY_MARKER = 'E2E_STREAMING_MARKDOWN_REPLY';
@@ -732,6 +733,9 @@ function replyResponses(text) {
         ['E2E math reply:', '', '$$E = mc^2$$', '', 'Water is \\(\\ce{H2O}\\).'].join('\n'),
       ],
     };
+  }
+  if (text.includes(MARKDOWN_REPAIR_MARKER)) {
+    return { responses: ['# Overview\n\n### Setup\n\nKeep `### literal` here.'] };
   }
   if (text.includes(MARKDOWN_REPLY_MARKER)) {
     return {

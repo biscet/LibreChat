@@ -44,6 +44,7 @@ export function areMessageFieldsEqual(
     /** Read by the row: `useGenerationsByLatest` gates the Continue button on it and
      *  `ContentRender` renders the tool-call-limit notice from it. */
     prevMsg.finish_reason === nextMsg.finish_reason &&
+    prevMsg.metadata?.markdownQuality === nextMsg.metadata?.markdownQuality &&
     prevMsg.createdAt === nextMsg.createdAt &&
     prevMsg.depth === nextMsg.depth &&
     prevMsg.isCreatedByUser === nextMsg.isCreatedByUser &&

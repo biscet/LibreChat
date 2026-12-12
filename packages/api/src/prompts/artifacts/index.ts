@@ -5,6 +5,18 @@ import { components } from './components';
 
 const uiComponentNames = Object.keys(artifactUIComponents).join(', ');
 
+const artifactCheck = `Before writing a Markdown artifact in the chat, send the complete draft to ${VALIDATE_MARKDOWN_ARTIFACT}. If the tool finds an issue, fix it and recheck the draft before answering. Publish the exact checked draft in the final answer. If you cannot complete the check, use ordinary Markdown in the chat. Ordinary Markdown does not need this tool.`;
+
+/** Replace only the built-in check instruction, never user-authored artifact instructions. */
+export function adaptArtifactCheck(instructions: string, toolEnabled: boolean): string {
+  return instructions.replace(
+    artifactCheck,
+    toolEnabled
+      ? `For a complex Markdown artifact you may call ${VALIDATE_MARKDOWN_ARTIFACT} once. Apply its feedback and answer directly.`
+      : 'Check the Markdown body and both fences silently before answering.',
+  );
+}
+
 const artifactsPrompt = `# Artifacts
 Artifacts are substantial, self-contained content shown in a side panel, where the user can preview, edit, and download it.
 
@@ -30,7 +42,7 @@ Use exactly one of these types. Other code (scripts, JSON, CSS, backend or proje
 - \`application/vnd.mermaid\`: Mermaid diagram source only.
 - \`text/markdown\`: a Markdown document. Raw HTML, math, and Mermaid are not rendered in it.
 
-Before writing a Markdown artifact in the chat, send the complete draft to ${VALIDATE_MARKDOWN_ARTIFACT}. If the tool finds an issue, fix it and recheck the draft before answering. Publish the exact checked draft in the final answer. If you cannot complete the check, use ordinary Markdown in the chat. Ordinary Markdown does not need this tool.
+${artifactCheck}
 
 Draw placeholder images with inline SVG or CSS instead of placeholder-service URLs, which don't return images.
 

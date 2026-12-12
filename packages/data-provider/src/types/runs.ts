@@ -352,7 +352,8 @@ export type TTokenUsageEvent = {
     | 'sequential'
     | 'activity-label'
     | 'activity-phase'
-    | 'reasoning-label';
+    | 'reasoning-label'
+    | 'markdown-repair';
   runId?: string;
   /** Per-run emission sequence; keeps identical payloads from distinct model calls unique */
   seq?: number;

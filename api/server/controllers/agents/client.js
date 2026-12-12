@@ -5,6 +5,7 @@ const { logger, MAX_AGENT_EVENT_ACTOR_ENCODING_LENGTH } = require('@librechat/da
 const { getBufferString, HumanMessage } = require('@librechat/agents/langchain/messages');
 const {
   createRun,
+  finishMarkdownReview,
   Tokenizer,
   isEnabled,
   checkAccess,
@@ -2374,8 +2375,10 @@ class AgentClient extends BaseClient {
   }
 
   async buildMessages(messages, parentMessageId, _buildOptions, opts) {
-    const selectedModel = this.options?.agent?.model || this.options?.req?.body?.model || this.model;
-    const useQwenBudget = Boolean(process.env.THUNDER_QWEN_MODEL) && selectedModel === process.env.THUNDER_QWEN_MODEL;
+    const selectedModel =
+      this.options?.agent?.model || this.options?.req?.body?.model || this.model;
+    const useQwenBudget =
+      Boolean(process.env.THUNDER_QWEN_MODEL) && selectedModel === process.env.THUNDER_QWEN_MODEL;
     if (useQwenBudget) {
       // Synchronous formatting otherwise charges UTF-8 bytes while the encoding loads.
       await Tokenizer.initEncoding(this.getEncoding());
@@ -2740,10 +2743,16 @@ class AgentClient extends BaseClient {
        */
       // Recount long Qwen user text so previously persisted cold-start estimates heal on reuse.
       const content = formattedMessage.content;
-      const recountQwenText = useQwenBudget && formattedMessage.role === 'user' &&
-        (typeof content === 'string' ? content.length > 4096 :
-          Array.isArray(content) && content.some((part) =>
-            part?.type === 'text' && typeof part.text === 'string' && part.text.length > 4096));
+      const recountQwenText =
+        useQwenBudget &&
+        formattedMessage.role === 'user' &&
+        (typeof content === 'string'
+          ? content.length > 4096
+          : Array.isArray(content) &&
+            content.some(
+              (part) =>
+                part?.type === 'text' && typeof part.text === 'string' && part.text.length > 4096,
+            ));
       const needsCanonicalTokenCount =
         !hasDbTokenCount ||
         recountQwenText ||
@@ -3732,6 +3741,25 @@ class AgentClient extends BaseClient {
     return this.options?.req?.body?.compact === true;
   }
 
+  async reviewMarkdown(run, signal) {
+    this.markdownMetadata = await finishMarkdownReview(
+      run,
+      this.contentParts,
+      signal,
+      (collected, model, estimate) =>
+        this.recordActivityLabelUsage(
+          collected,
+          model,
+          undefined,
+          true,
+          undefined,
+          Providers.OPENAI,
+          estimate,
+          'markdown-repair',
+        ),
+    );
+  }
+
   /**
    * Assembles the response message `metadata`: Vertex thought signatures plus
    * the persisted context breakdown (Part A) and the usage/cost rollup (Part B),
@@ -3749,7 +3777,7 @@ class AgentClient extends BaseClient {
      *   contextUsage?: import('librechat-data-provider').TContextUsageEvent,
      *   usage?: import('librechat-data-provider').TResponseUsage,
      * }} */
-    const metadata = {};
+    const metadata = { ...this.markdownMetadata };
     const signatures = this.collectedThoughtSignatures;
     if (signatures && Object.keys(signatures).length > 0) {
       metadata.thoughtSignatures = signatures;
@@ -5291,6 +5319,7 @@ class AgentClient extends BaseClient {
         getLatestEventActorSummary(this.contentParts) ?? this.eventActorSummary;
       this.applyHideSequentialOutputsFilter();
       this.rebaseActivityPhaseBounds(contentBeforeReshape);
+      await this.reviewMarkdown(run, abortController.signal);
     } catch (err) {
       if (
         err?.code === 'SCHEDULED_HITL_REQUIRES_SHARED_STORE' ||
@@ -6037,6 +6066,7 @@ class AgentClient extends BaseClient {
       const contentBeforeReshape = [...this.contentParts];
       this.applyHideSequentialOutputsFilter();
       this.rebaseActivityPhaseBounds(contentBeforeReshape);
+      await this.reviewMarkdown(run, abortController.signal);
     } catch (err) {
       if (isAgentAttachmentLimitError(err) || isAttachmentObjectNotFoundError(err)) {
         logger.warn(

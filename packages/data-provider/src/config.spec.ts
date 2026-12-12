@@ -37,6 +37,43 @@ import {
   isSafeLinkUrl,
 } from './config';
 
+describe('local Markdown quality', () => {
+  const parse = (markdownQuality?: unknown) =>
+    configSchema.parse({ version: '1.3.19', markdownQuality }).markdownQuality;
+
+  it('only enables feedback when the operator adds the block', () => {
+    expect(DEPLOYMENT_ONLY_CONFIG_PATHS.markdownQuality).toBe('operator');
+    expect(parse()).toBeUndefined();
+    expect(parse({})).toEqual({
+      enabled: true,
+      mode: 'feedback',
+      profile: 'auto',
+      maxChars: 24000,
+      maxIssues: 4,
+      repairTimeoutMs: 5000,
+      repairMaxTokens: 32,
+    });
+    expect(parse({ enabled: false })?.enabled).toBe(false);
+    expect(parse({ models: [' foo '], endpoints: [' My Gateway '] })).toMatchObject({
+      models: ['foo'],
+      endpoints: ['My Gateway'],
+    });
+  });
+
+  it.each([
+    { mode: 'force' },
+    { profile: 'seo' },
+    { maxChars: 100001 },
+    { maxIssues: 0 },
+    { repairTimeoutMs: 1 },
+    { repairMaxTokens: 129 },
+    { models: [' '] },
+    { endpoint: 'typo' },
+  ])('rejects invalid overrides %p', (input) => {
+    expect(() => parse(input)).toThrow();
+  });
+});
+
 describe('local configuration cache limits', () => {
   it('defaults an explicit block and keeps the policy deployment-only', () => {
     expect(configSchema.parse({ version: '1.3.18' }).configCache).toBeUndefined();

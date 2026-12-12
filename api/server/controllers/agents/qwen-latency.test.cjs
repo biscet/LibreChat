@@ -26,7 +26,14 @@ test('only the configured completion URL and Qwen turns get slot assignments', a
       agent: { endpoint: 'TestProvider', model: 'test-model', presearchPlan: {} },
       req: { body: { spec: 'test-choice', text: 'без поиска' } },
     };
+    reviewMarkdown() {
+      return fetch(url, { body });
+    }
     chatCompletion(destination = url) {
+      if (destination === 'review') {
+        latency.mainFinished();
+        return this.reviewMarkdown();
+      }
       return fetch(destination, { body });
     }
     runMemory() {
@@ -42,6 +49,7 @@ test('only the configured completion URL and Qwen turns get slot assignments', a
   assert.equal((await client.chatCompletion()).id_slot, 0);
   assert.equal(client.options.agent.presearchPlan, undefined);
   assert.equal((await client.titleConvo()).id_slot, 1);
+  assert.equal((await client.chatCompletion('review')).id_slot, 1);
   assert.equal(
     (await client.chatCompletion('http://other.invalid/v1/chat/completions')).id_slot,
     undefined,

@@ -44,6 +44,7 @@ const FIELD_MUTATIONS: Array<[string, Partial<TMessage>]> = [
   ['error', { error: true }],
   ['unfinished', { unfinished: true }],
   ['finish_reason', { finish_reason: 'tool_call_limit' }],
+  ['Markdown review', { metadata: { markdownQuality: { issues: [{ code: 'heading-jump' }] } } }],
   ['createdAt', { createdAt: '2026-07-02T00:00:00.000Z' }],
   ['depth', { depth: 3 }],
   ['isCreatedByUser', { isCreatedByUser: true }],

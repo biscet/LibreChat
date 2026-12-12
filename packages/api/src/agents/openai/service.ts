@@ -23,6 +23,7 @@ import { nanoid } from 'nanoid';
 import { AgentCapabilities, EModelEndpoint } from 'librechat-data-provider';
 import type {
   FiltersConfig,
+  MarkdownQuality,
   MessageFilterConfig,
   MessageFilterPiiConfig,
   StatefulCodeEnvironment,
@@ -293,7 +294,7 @@ type LoadToolsFn = (params: {
  */
 type CreateRunAppConfig = Pick<
   AppConfig,
-  'endpoints' | 'filters' | 'langfuse' | 'interfaceConfig' | 'messageFilter'
+  'endpoints' | 'filters' | 'langfuse' | 'interfaceConfig' | 'messageFilter' | 'markdownQuality'
 >;
 
 type CreateRunFn = (params: {
@@ -327,6 +328,7 @@ interface AppConfig {
   /** Carries `retentionMode`, which keeps forced-temporary runs out of Langfuse. */
   interfaceConfig?: Record<string, unknown>;
   messageFilter?: MessageFilterConfig;
+  markdownQuality?: MarkdownQuality;
   [key: string]: unknown;
 }
 
@@ -339,6 +341,7 @@ function selectCreateRunAppConfig(
   return {
     ...(appConfig.endpoints !== undefined && { endpoints: appConfig.endpoints }),
     ...(appConfig.filters !== undefined && { filters: appConfig.filters }),
+    ...(appConfig.markdownQuality && { markdownQuality: appConfig.markdownQuality }),
     ...(appConfig.langfuse !== undefined && { langfuse: appConfig.langfuse }),
     ...(appConfig.interfaceConfig?.retentionMode !== undefined && {
       interfaceConfig: { retentionMode: appConfig.interfaceConfig.retentionMode },

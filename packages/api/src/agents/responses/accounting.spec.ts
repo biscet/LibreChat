@@ -240,6 +240,22 @@ describe('Responses accounting', () => {
     },
   );
 
+  it('accounts once for same-endpoint Markdown repair alongside the main request', () => {
+    const repair = {
+      input_tokens: 70,
+      output_tokens: 3,
+      model: 'gpt-4o',
+      usage_type: 'markdown-repair' as const,
+      runId: 'native',
+      seq: -1,
+    };
+    const result = buildCollectedResponseAccounting([usage], [repair, repair], {
+      quote: () => ({ amount: '0.1', basis: 'application_billing' }),
+    });
+    expect(result.calls.map((call) => call.usageType)).toEqual(['message', 'markdown-repair']);
+    expect(result.amount).toBe('0.2');
+  });
+
   it('returns defensive snapshots', () => {
     const collector = createResponseAccountingCollector();
     collector.record(usage);

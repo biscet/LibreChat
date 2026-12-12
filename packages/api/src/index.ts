@@ -9,6 +9,7 @@ export * from './acl/search';
 export * from './credentials';
 /* Artifacts */
 export * from './artifacts';
+export { finishMarkdownReview } from './markdown/runtime';
 /* Admin */
 export * from './admin';
 export * from './cdn';

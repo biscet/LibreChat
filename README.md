@@ -34,12 +34,13 @@ This fork of LibreChat adds context accounting for OpenAI-compatible servers, op
 | Search before the first answer | With `mcpFirstQuery.presearch.enabled` and web search switched on in a new chat, LibreChat can issue a visible search call before the first model response on Chat Completions. Supply additional tool arguments through `presearch.extraArgs`. The usual executor handles filtering and cancellation. The selected preset skips this step for a standalone greeting or an explicit final request to skip search. Subagents, summaries and resumed runs keep their normal behavior. |
 | Load tool schemas on demand | With deferred tools enabled, `THUNDER_DEFER_MCP_SERVERS` lists the MCP servers whose schemas can stay out of the initial prompt until needed. This and the greeting rule apply to the preset selected by `THUNDER_QWEN_PRESET` on the configured model and endpoint. Explicit per-tool settings take precedence. |
 
-### Markdown artifacts
+### Markdown quality and artifacts
 
 | Feature | Behavior |
 | --- | --- |
+| [Markdown quality for local models](docs/markdown-quality.md) | Enable `markdownQuality` to tailor instructions to the task, check the Markdown tree after streaming and offer a revision. Optional repair can change heading markers and close code fences. |
 | Markdown preview over LAN HTTP | The browser renders Markdown directly. Saved artifacts without an outer code fence retain their headings, links and images. |
-| Draft validation before the final answer | The built-in artifact prompt asks the model to run `validate_markdown_artifact` on its draft. The tool reports the line and format issue so the model can revise and recheck the draft before sending it. |
+| Draft validation before the final answer | By default the model checks the artifact wrapper with `validate_markdown_artifact`. With Markdown feedback enabled, the model can also check the document body in one pass. |
 
 ### Diagnostics, interface and deployment
 

@@ -40,7 +40,9 @@ function turn(client, role) {
     try {
       const v = JSON.parse(fs.readFileSync(control)).mode;
       if (['baseline', 'read-only-memory', 'optimized', 'untrimmed'].includes(v)) mode = v;
-    } catch {}
+    } catch {
+      // The canary file is optional. Keep the optimized default if it is unavailable.
+    }
   }
   return { trace: randomUUID(), role, mode, canary, client };
 }
@@ -78,6 +80,7 @@ function instrument(AgentClient) {
   const proto = AgentClient.prototype;
   const chat = proto.chatCompletion,
     memory = proto.runMemory,
+    review = proto.reviewMarkdown,
     title = proto.titleConvo;
   proto.chatCompletion = async function (...args) {
     const ctx = turn(this, 'foreground');
@@ -115,6 +118,11 @@ function instrument(AgentClient) {
     if (!ctx) return memory.apply(this, args);
     if (ctx.mode === 'read-only-memory') return Promise.resolve();
     return scope.run({ ...ctx, role: 'memory' }, () => memory.apply(this, args));
+  };
+  proto.reviewMarkdown = function (...args) {
+    const ctx = scope.getStore();
+    if (!ctx) return review.apply(this, args);
+    return scope.run({ ...ctx, role: 'markdown-repair' }, () => review.apply(this, args));
   };
   proto.titleConvo = function (...args) {
     const ctx = turn(this, 'title');
@@ -193,8 +201,7 @@ function wrapFetch() {
   installed = true;
   globalThis.fetch = async function (input, init) {
     const ctx = scope.getStore();
-    const rawUrl =
-      typeof input === 'string' ? input : input instanceof URL ? input.href : input?.url;
+    const rawUrl = typeof input === 'string' ? input : (input?.href ?? input?.url);
     if (!ctx || !rawUrl || !init || typeof init.body !== 'string') return transport(input, init);
     let url;
     try {

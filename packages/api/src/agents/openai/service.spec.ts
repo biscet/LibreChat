@@ -479,6 +479,7 @@ describe('createAgentChatCompletion - MCP permission user propagation', () => {
 
   it('forwards appConfig and tenantId to createRun', async () => {
     const appConfig = {
+      markdownQuality: { enabled: true, mode: 'feedback' },
       endpoints: {
         agents: { capabilities: ['execute_code'] },
       },
@@ -518,6 +519,7 @@ describe('createAgentChatCompletion - MCP permission user propagation', () => {
       endpoints: appConfig.endpoints,
       filters: appConfig.filters,
       langfuse: appConfig.langfuse,
+      markdownQuality: appConfig.markdownQuality,
       messageFilter: appConfig.messageFilter,
     });
     expect(runArgs.appConfig).not.toHaveProperty('interfaceConfig');

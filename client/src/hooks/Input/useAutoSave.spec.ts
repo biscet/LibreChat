@@ -770,6 +770,29 @@ describe('useAutoSave — typing as a run finishes', () => {
     expect(mockSetValue).toHaveBeenLastCalledWith('text', 'k');
   });
 
+  it('keeps unsent text when an answer action starts a turn outside the composer', () => {
+    const textAreaRef = makeTextAreaRef();
+    const { rerender } = renderHook(
+      ({ isSubmitting }) =>
+        useAutoSave({
+          isSubmitting,
+          conversationId: 'convo-1',
+          textAreaRef,
+          files: new Map(),
+          setFiles: jest.fn(),
+        }),
+      { initialProps: { isSubmitting: false } },
+    );
+    act(() => {
+      type(textAreaRef, 'unsent question');
+      rerender({ isSubmitting: true });
+    });
+    expect(mockSetValue).toHaveBeenLastCalledWith('text', 'unsent question');
+    expect(actualUtils.getDraft(Constants.PENDING_CONVO)).toBe('unsent question');
+    act(() => rerender({ isSubmitting: false }));
+    expect(actualUtils.getDraft('convo-1')).toBe('unsent question');
+  });
+
   /** The same key change in the other direction. `useSubmitMessage` asks and then resets the form
    * in one handler, so the composer is already empty when the render that flips to PENDING lands:
    * the write flushed on the way out records the emptiness. Were it to record the sent text, run

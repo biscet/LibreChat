@@ -43,6 +43,7 @@ const accounting: z.ZodType<ResponseAccounting> = z.object({
         'activity-label',
         'activity-phase',
         'reasoning-label',
+        'markdown-repair',
       ]),
       inputTokens: count,
       outputTokens: count,

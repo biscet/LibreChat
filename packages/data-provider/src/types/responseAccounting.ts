@@ -17,7 +17,8 @@ export interface ResponseAccountingCall {
     | 'sequential'
     | 'activity-label'
     | 'activity-phase'
-    | 'reasoning-label';
+    | 'reasoning-label'
+    | 'markdown-repair';
   inputTokens: number;
   outputTokens: number;
   cacheReadTokens: number;

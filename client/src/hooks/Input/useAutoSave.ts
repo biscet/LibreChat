@@ -563,6 +563,20 @@ export const useAutoSave = ({
         }
       } else if (currentConversationId != null && currentConversationId) {
         saveText(currentConversationId);
+        // A message action (e.g. Improve Markdown) can start a turn without submitting
+        // the composer. Normal submits reset it before this effect. Carry any unsent
+        // text into the same pane's empty pending draft before restoring that key.
+        if (
+          conversationId === pendingDraftId &&
+          currentConversationId === conversationDraftId &&
+          currentDraft?.conversationId === _conversationId &&
+          !pendingDraftHasContent &&
+          preservedTextRef.current == null &&
+          textAreaRef?.current?.value &&
+          isFilesDraftOwnedByThisTab(pendingDraftRecord)
+        ) {
+          saveText(pendingDraftId);
+        }
       }
 
       if (preservedTextRef.current?.id !== nextConversationId) {

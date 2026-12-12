@@ -1,5 +1,5 @@
 import React, { useState, useMemo, useCallback, useContext, memo } from 'react';
-import { Copy, Check } from 'lucide';
+import { Copy, Check, FileCheck2 } from 'lucide';
 import { getSpeechText, findMessageById, isUserInitiatedCompaction } from 'librechat-data-provider';
 import {
   Button,
@@ -111,7 +111,10 @@ const HoverButton = memo(
 
 HoverButton.displayName = 'HoverButton';
 
-type ToolbarIcons = Record<'copy' | 'copied' | 'edit' | 'regenerate' | 'continue', ReactNode>;
+type ToolbarIcons = Record<
+  'copy' | 'copied' | 'edit' | 'regenerate' | 'continue' | 'markdown',
+  ReactNode
+>;
 
 let toolbarIcons: ToolbarIcons | undefined;
 
@@ -124,6 +127,7 @@ let toolbarIcons: ToolbarIcons | undefined;
  */
 function getToolbarIcons(): ToolbarIcons {
   toolbarIcons ??= {
+    markdown: <MorphIcon icon={FileCheck2} size="1.1875rem" />,
     copy: <MorphIcon icon={Copy} size="1.1875rem" />,
     copied: <MorphIcon icon={Check} size="1.1875rem" />,
     edit: <EditIcon size="19" />,
@@ -151,7 +155,8 @@ const HoverButtons = ({
   const localize = useLocalize();
   /** Read from the pane's chat contract here rather than passed down: a send toggles the
    *  rerun controls on every row, and only this toolbar has to re-render for it. */
-  const isSubmitting = useContext(ChatContext)?.isSubmitting === true;
+  const chat = useContext(ChatContext);
+  const isSubmitting = chat?.isSubmitting === true;
   const [isCopied, setIsCopied] = useState(false);
   const { useGetMessages, useHasPendingTurn } = useMessagesHost();
   const getMessages = useGetMessages();
@@ -239,6 +244,21 @@ const HoverButtons = ({
 
   const { isCreatedByUser, error } = message;
   const isSubagentThreadReadOnly = conversation.subagentThread != null;
+  const quality = message.metadata?.markdownQuality;
+  const canImproveMarkdown =
+    isLast &&
+    latestMessageId === message.messageId &&
+    regenerateEnabled &&
+    !isSubagentThreadReadOnly &&
+    !error &&
+    !message.unfinished &&
+    !continueSupported &&
+    chat?.ask != null &&
+    quality != null &&
+    typeof quality === 'object' &&
+    'issues' in quality &&
+    Array.isArray(quality.issues) &&
+    quality.issues.length > 0;
   const icons = getToolbarIcons();
   const speechText = getSpeechText(message);
 
@@ -321,6 +341,30 @@ const HoverButtons = ({
           isLast={isLast}
           concealed={!regenerateEnabled}
           dataTestId={isLast ? 'regenerate-generation-button' : undefined}
+        />
+      )}
+
+      {canImproveMarkdown && (
+        <HoverButton
+          onClick={() => {
+            if (getLatestMessageId && getLatestMessageId() !== message.messageId) return;
+            chat.ask(
+              {
+                text: localize('com_ui_improve_markdown_prompt'),
+                parentMessageId: message.messageId,
+              },
+              // Leave the user's staged composer content for their next submission.
+              {
+                overrideFiles: [],
+                overrideManualSkills: [],
+                overrideQuotes: [],
+                overrideReasoning: null,
+              },
+            );
+          }}
+          title={localize('com_ui_improve_markdown')}
+          icon={icons.markdown}
+          isLast={isLast}
         />
       )}
 

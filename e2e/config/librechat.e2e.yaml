@@ -4,6 +4,11 @@
 version: 1.3.11
 cache: true
 
+# Keep quality feedback isolated from other mock providers and their prompt fixtures.
+markdownQuality:
+  models: [mock-markdown]
+  mode: repair
+
 # The isolated E2E fleet has only upload-intent-aware writers, so it can
 # exercise whole-Skill finalization instead of the mixed-version rollout gate.
 skillDeletion:
@@ -404,6 +409,15 @@ endpoints:
         topP: 0.95
         presencePenalty: 0.5
 
+    - name: 'Mock Markdown'
+      apiKey: 'e2e-mock-markdown'
+      baseURL: 'http://127.0.0.1:8889/v1'
+      models:
+        default: [mock-markdown]
+        fetch: false
+      titleConvo: false
+      modelDisplayLabel: 'Mock Markdown'
+
 modelSpecs:
   prioritize: true
   # Enforcement would reject sends from the non-spec paths addedEndpoints
@@ -420,6 +434,7 @@ modelSpecs:
     - 'Mock Provider E'
     - 'Mock Provider F'
     - 'Mock Gemini'
+    - 'Mock Markdown'
     - 'agents'
   list:
     - name: 'e2e-mock-provider-a'

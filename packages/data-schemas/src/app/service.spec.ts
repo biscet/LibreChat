@@ -345,6 +345,22 @@ describe('AppService MCP App sandbox configuration', () => {
   });
 });
 
+describe('AppService Markdown quality', () => {
+  it('passes validated operator settings and fills missing limits', async () => {
+    expect((await AppService({ config: {} })).markdownQuality).toBeUndefined();
+    const result = await AppService({
+      config: { markdownQuality: { mode: 'repair', endpoints: ['Local'] } },
+    });
+    expect(result.markdownQuality).toMatchObject({
+      enabled: true,
+      mode: 'repair',
+      endpoints: ['Local'],
+      maxIssues: 4,
+      profile: 'auto',
+    });
+  });
+});
+
 describe('AppService credential write format', () => {
   it('defaults stored credential writes to v3', async () => {
     const result = await AppService({ config: {} as DeepPartial<TCustomConfig> });

@@ -129,12 +129,14 @@ import { resolveConfigHeaders, resolveModelHeaders, mergeHeaders } from '~/utils
 import { createSdkAgentRun, resolveSdkAgentBinding, SdkAgentRuntimeError } from './sdk';
 import { interruptToolHandler, supportsRunInterruption } from '~/agents/steering/tools';
 import { getLLMConfig as getAnthropicLLMConfig } from '~/endpoints/anthropic/llm';
+import { adaptArtifactCheck, generateArtifactsPrompt } from '~/prompts/artifacts';
 import { hasModelBoundContentProtection } from '../middleware/modelBoundContent';
 import { reportSubagentResolutionFailure } from '~/agents/failures/subagent';
 import { createScheduledMCPRunPolicy } from '~/schedules/authorization/run';
 import { CREATE_FILE_TOOL_NAME, EDIT_FILE_TOOL_NAME } from '~/agents/tools';
 import { createPresearchFetch, withoutPresearchFetch } from './presearch';
 import { buildAgentInitialToolSessions } from '~/agents/codeFilesSession';
+import { bindMarkdownMonitor, monitorMarkdown } from '~/markdown/runtime';
 import { getDirectDispatcher, getProxyDispatcher } from '~/utils/proxy';
 import { getAzureCredentials, constructAzureURL } from '~/utils/azure';
 import { buildEffectiveToolApprovalPolicy } from '~/agents/hitl/allow';
@@ -153,6 +155,7 @@ import { buildLangfuseConfig } from '~/langfuse/config';
 import { getCustomEndpointConfig } from '~/app/config';
 import { applyTestRunHook } from '~/agents/testHook';
 import { frameDynamicInstructions } from './tail';
+import { markdownTurn } from '~/markdown/policy';
 import { isUserProvided } from '~/utils/common';
 
 /** Expected shape of JSON tool search results */
@@ -2581,6 +2584,7 @@ export async function createRun({
     prepareQueuedCodeFileContext(agent, codeFileAgents.values(), user?.id);
   }
 
+  let markdownMonitor: ReturnType<typeof monitorMarkdown> | undefined;
   const preparedCodeFileAgents = new WeakSet(codeFileAgents.values());
   const buildAgentInput = (agent: RunAgent, opts: { isSubagent?: boolean } = {}): AgentInputs => {
     if (agent.id !== agents[0]?.id && agent.sdk_runtime != null) {
@@ -2683,11 +2687,54 @@ export async function createRun({
     const toolInstructions = joinInstructionMap(agent.toolContextMap);
     const dynamicToolInstructions = joinInstructionMap(agent.dynamicToolContextMap);
 
-    const systemContent = [toolInstructions, agent.instructions ?? ''].join('\n').trim();
-
-    let additionalInstructions = [dynamicToolInstructions, agent.additional_instructions ?? '']
+    // The provider may map a display model to a different deployment on a shared gateway.
+    const deployment = agentModelKwargs(agent.model_parameters)?.model;
+    const markdownModel = isNonEmptyString(deployment) ? deployment : selfModel;
+    const extra = agent.additional_instructions ?? '';
+    const checkMarkdown = !isSubagent && !summarizeOnly && appConfig?.markdownQuality?.enabled;
+    // Built-in artifact instructions include example headings and fences, not user constraints.
+    const builtIn =
+      checkMarkdown && usesMarkdownArtifactValidation(agent.artifacts)
+        ? generateArtifactsPrompt({ endpoint: agent.provider, artifacts: agent.artifacts })
+        : undefined;
+    const markdown = checkMarkdown
+      ? markdownTurn({
+          settings: appConfig?.markdownQuality,
+          endpoint: agent.endpoint ?? agent.provider,
+          model: markdownModel,
+          baseURL:
+            llmConfig.configuration?.baseURL ??
+            ('anthropicApiUrl' in llmConfig ? llmConfig.anthropicApiUrl : undefined),
+          instructions: agent.instructions,
+          additional: builtIn ? extra.replace(builtIn, '') : extra,
+          messages,
+          parameters: llmConfig,
+        })
+      : undefined;
+    // Keep the stable prefix independent of the requested document and its diagnostics.
+    const systemContent = [toolInstructions, agent.instructions ?? '', markdown?.instructions]
+      .filter(Boolean)
       .join('\n')
       .trim();
+    const checkArtifacts = markdown?.settings.mode !== 'prompt';
+    let additionalInstructions = [
+      dynamicToolInstructions,
+      markdown && builtIn ? adaptArtifactCheck(extra, checkArtifacts) : extra,
+      markdown?.hint,
+    ]
+      .filter(Boolean)
+      .join('\n')
+      .trim();
+    if (markdown && checkArtifacts && agents.length === 1) {
+      // Capture the resolved transport before attaching synthetic MCP presearch.
+      const repairClient =
+        markdown.allowRepair &&
+        provider === Providers.OPENAI &&
+        !resolveUseResponsesApi(llmConfig.useResponsesApi)
+          ? ({ ...llmConfig, model: markdownModel } as OpenAIClientOptions)
+          : undefined;
+      markdownMonitor = monitorMarkdown(markdown, repairClient);
+    }
     if (isSubagent && agent.alwaysApplySkillPrimes?.length) {
       const skillInstructions = agent.alwaysApplySkillPrimes
         .map((prime) => `# Always-apply skill: ${prime.name}\n${prime.body}`)
@@ -2771,9 +2818,10 @@ export async function createRun({
      * admin-disabled) it is stripped fail-closed with no replacement.
      */
     let tools = agent.tools;
-    let graphTools: GenericTool[] | undefined = usesMarkdownArtifactValidation(agent.artifacts)
-      ? [createMarkdownArtifactTool()]
-      : undefined;
+    let graphTools: GenericTool[] | undefined =
+      checkArtifacts && usesMarkdownArtifactValidation(agent.artifacts)
+        ? [createMarkdownArtifactTool(markdown?.settings, markdown?.profile)]
+        : undefined;
     if (agentRequestsAskUserQuestion(agent)) {
       tools = tools?.filter(
         (tool) => (tool as { name?: string } | undefined)?.name !== ASK_USER_QUESTION_TOOL_NAME,
@@ -3203,6 +3251,7 @@ export async function createRun({
    * untouched; `additionalContexts` accumulate independently of injected messages.
    */
   hooks = hooks ?? new HookRegistry();
+  if (markdownMonitor) hooks.register('Stop', { hooks: [markdownMonitor.hook], internal: true });
   hooks.register('PostToolBatch', {
     hooks: [
       createStepBudgetHook({
@@ -3385,6 +3434,7 @@ export async function createRun({
     : await Run.create(runConfig);
   if (approvalWiring != null) bindRunToolApprovalSession(run, agentApprovalSession);
   runMCPToolAliases.set(run, mcpToolAliases);
+  if (markdownMonitor) bindMarkdownMonitor(run, markdownMonitor);
 
   applyCustomHandoffPromptKeyCompatibility(run, runConfig.graphConfig);
   applyTestRunHook(run, {

@@ -182,6 +182,7 @@ export type DeploymentOnlyConfigReason = 'startup' | 'operator' | 'unused';
 export const DEPLOYMENT_ONLY_CONFIG_PATHS: Readonly<Record<string, DeploymentOnlyConfigReason>> = {
   persistence: 'operator',
   configCache: 'operator',
+  markdownQuality: 'operator',
   'telemetry.stackTraceLimit': 'operator',
   'telemetry.rum': 'operator',
   clientLimits: 'operator',
@@ -4805,7 +4806,24 @@ export const persistenceConfigSchema = z
 export const DEFAULT_CONFIG_CACHE_MAX_BYTES = 16 * 1024 * 1024;
 export const DEFAULT_CONFIG_CACHE_MAX_ENTRIES = 1000;
 
+/** Server-side Markdown policy for self-hosted inference. Absence preserves existing prompts. */
+export const markdownQualitySchema = z
+  .object({
+    enabled: z.boolean().default(true),
+    endpoints: z.array(z.string().trim().min(1)).optional(),
+    models: z.array(z.string().trim().min(1)).optional(),
+    mode: z.enum(['prompt', 'feedback', 'repair']).default('feedback'),
+    profile: z.enum(['auto', 'chat', 'docs', 'article', 'guide', 'artifact']).default('auto'),
+    maxChars: z.number().int().min(256).max(100000).default(24000),
+    maxIssues: z.number().int().min(1).max(6).default(4),
+    repairTimeoutMs: z.number().int().min(250).max(30000).default(5000),
+    repairMaxTokens: z.number().int().min(8).max(128).default(32),
+  })
+  .strict();
+export type MarkdownQuality = z.infer<typeof markdownQualitySchema>;
+
 export const configSchema = z.object({
+  markdownQuality: markdownQualitySchema.optional(),
   persistence: persistenceConfigSchema,
   version: z.string(),
   telemetry: telemetrySchema.optional(),

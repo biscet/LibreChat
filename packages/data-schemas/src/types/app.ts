@@ -20,6 +20,7 @@ import type {
   TToolCallPreviewsConfig,
   SkillSyncConfig,
   FiltersConfig,
+  MarkdownQuality,
 } from 'librechat-data-provider';
 
 export type JsonSchemaType = {
@@ -70,6 +71,7 @@ export interface AppConfig {
   /** Web search configuration */
   webSearch?: TCustomConfig['webSearch'];
   githubCompare?: TCustomConfig['githubCompare'];
+  markdownQuality?: MarkdownQuality;
   /** Outbound call budgets; unset keys fall back to the server defaults */
   timeouts?: TCustomConfig['timeouts'];
   /** Violation log retention; unset keeps the server default */

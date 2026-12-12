@@ -1,9 +1,10 @@
 /**
  * @jest-environment jsdom
  */
-import { render, screen } from '@testing-library/react';
 import { EModelEndpoint } from 'librechat-data-provider';
+import { fireEvent, render, screen } from '@testing-library/react';
 import type { TConversation, TMessage } from 'librechat-data-provider';
+import type { ComponentProps } from 'react';
 import type { MessageAudioProps, MessagesHost } from '../../../react/messages/host';
 import type { ChatContract } from '../../../react/chat/contract';
 import { createMessagesHost } from '../../../__fixtures__/messagesHost';
@@ -37,9 +38,14 @@ const answer = {
   text: 'The answer is 4.',
 } as TMessage;
 
-function renderButtons(overrides: Partial<MessagesHost> = {}, isSubmitting = false) {
-  const chat = { index: 0, isSubmitting } as ChatContract;
-  return render(
+function renderButtons(
+  overrides: Partial<MessagesHost> = {},
+  isSubmitting = false,
+  props: Partial<ComponentProps<typeof HoverButtons>> = {},
+) {
+  const ask: ChatContract['ask'] = jest.fn();
+  const chat = { index: 0, isSubmitting, ask } as ChatContract;
+  render(
     <ChatContext.Provider value={chat}>
       <MessagesHostProvider host={createMessagesHost(overrides)}>
         <HoverButtons
@@ -54,10 +60,12 @@ function renderButtons(overrides: Partial<MessagesHost> = {}, isSubmitting = fal
           copyToClipboard={jest.fn()}
           getCanCopy={() => true}
           latestMessageId={answer.messageId}
+          {...props}
         />
       </MessagesHostProvider>
     </ChatContext.Provider>,
   );
+  return ask;
 }
 
 describe('HoverButtons', () => {
@@ -106,5 +114,75 @@ describe('HoverButtons', () => {
     renderButtons({ useGetMessages: () => () => [question, answer] }, true);
 
     expect(screen.queryByTestId('regenerate-generation-button')).toBeNull();
+  });
+});
+
+describe('Markdown review', () => {
+  const message = {
+    ...answer,
+    metadata: { markdownQuality: { issues: [{ code: 'heading-jump', line: 2 }] } },
+  };
+  const button = () => screen.queryByRole('button', { name: 'Improve Markdown' });
+
+  it('sends a localized follow-up without forwarding findings or staged composer data', () => {
+    const ask = renderButtons({}, false, { message });
+    fireEvent.click(screen.getByRole('button', { name: 'Improve Markdown' }));
+
+    expect(ask).toHaveBeenCalledTimes(1);
+    expect(ask).toHaveBeenCalledWith(
+      {
+        text: 'Improve the Markdown formatting of your last answer. Preserve its language, meaning, code and URLs.',
+        parentMessageId: message.messageId,
+      },
+      { overrideFiles: [], overrideManualSkills: [], overrideQuotes: [], overrideReasoning: null },
+    );
+  });
+
+  it('does not send after the active branch changed', () => {
+    const ask = renderButtons({}, false, { message, getLatestMessageId: () => 'new-tail' });
+    fireEvent.click(screen.getByRole('button', { name: 'Improve Markdown' }));
+    expect(ask).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { metadata: undefined },
+    { metadata: { markdownQuality: { issues: [] } } },
+    { metadata: { markdownQuality: { issues: 'malformed' } } },
+    { isCreatedByUser: true },
+    { searchResult: true },
+    { error: true },
+    { unfinished: true },
+    { finish_reason: 'length' },
+  ])('hides the action on an ineligible message %j', (overrides) => {
+    renderButtons({}, false, { message: { ...message, ...overrides } });
+    expect(button()).toBeNull();
+  });
+
+  it.each([
+    { isLast: false },
+    { latestMessageId: 'other' },
+    { isEditing: true },
+    {
+      conversation: {
+        ...conversation,
+        subagentThread: {
+          parentConversationId: 'root',
+          rootConversationId: 'root',
+          parentMessageId: 'm1',
+          parentToolCallId: 'tool1',
+          subagentType: 'helper',
+          subagentKind: 'agent' as const,
+          depth: 1,
+        },
+      },
+    },
+  ])('hides the action on inactive or read-only rows %j', (props) => {
+    renderButtons({}, false, { message, ...props });
+    expect(button()).toBeNull();
+  });
+
+  it.each([true, false])('hides the action on busy panes (submitting %s)', (submitting) => {
+    renderButtons({ useHasPendingTurn: () => !submitting }, submitting, { message });
+    expect(button()).toBeNull();
   });
 });

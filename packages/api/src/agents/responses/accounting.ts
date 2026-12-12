@@ -300,7 +300,8 @@ export function buildCollectedResponseAccounting(
     if (
       entry.usage_type !== 'activity-label' &&
       entry.usage_type !== 'activity-phase' &&
-      entry.usage_type !== 'reasoning-label'
+      entry.usage_type !== 'reasoning-label' &&
+      entry.usage_type !== 'markdown-repair'
     )
       continue;
     // Label calls can use a distinct endpoint config that the collected parent
@@ -335,7 +336,8 @@ export function buildPersistedResponseAccounting(options: {
     (entry) =>
       entry.usage_type === 'activity-label' ||
       entry.usage_type === 'activity-phase' ||
-      entry.usage_type === 'reasoning-label',
+      entry.usage_type === 'reasoning-label' ||
+      entry.usage_type === 'markdown-repair',
   );
   if (!hasPrimary && !hasAuxiliary) return {};
   const quote =
