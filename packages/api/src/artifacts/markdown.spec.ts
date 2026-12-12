@@ -160,69 +160,235 @@ describe('Markdown artifact validation', () => {
     expect(result.length).toBeLessThan(800);
   });
 
-  it('checks structure and spelling before collecting the final answer', async () => {
-    const mixed = fenced('# Cuрица\n\nКисinka');
-    const corrected = fenced('# Курица\n\nКислинка');
-    jest.replaceProperty(process, 'env', { ...process.env, OPENAI_API_KEY: 'fixture' });
-    const run = await createRun({
-      signal: new AbortController().signal,
-      streaming: false,
-      streamUsage: false,
-      tokenCounter: () => 1,
-      agents: [
-        {
-          id: 'markdown-agent',
-          name: 'Markdown agent',
-          description: null,
-          avatar: null,
-          created_at: 0,
-          provider: Providers.OPENAI,
-          model: 'gpt-4o-mini',
-          model_parameters: {
-            temperature: null,
-            maxContextTokens: null,
-            max_context_tokens: null,
-            max_output_tokens: null,
-            top_p: null,
-            frequency_penalty: null,
-            presence_penalty: null,
-          },
-          artifacts: ArtifactModes.DEFAULT,
-        },
-      ],
+  it('rechecks only visible words, preserving Markdown, the wrapper, code and URLs byte for byte', async () => {
+    const tool = createMarkdownArtifactTool();
+    const draft =
+      '\r\n' +
+      fenced(
+        [
+          '📝 [chicκen](https://example.org/chicκen) and ![recеtte](recеtte.jpg)',
+          '',
+          'На ужин Cuрица, а剩余酱汁 выпарим.',
+          '',
+          '`Cuрица`',
+          '~~~js',
+          'const sample = "chicκen";',
+          '~~~',
+        ].join('\n'),
+      ).replaceAll('\n', '\r\n') +
+      '\r\n';
+    const initial = await tool.invoke({ draft });
+    expect(initial).toContain('revision=1');
+    expect(initial).toContain('exactly 4');
+    const result = await tool.invoke({
+      revision: 1,
+      replacements: ['chicken', 'recette', 'курица', 'а оставшийся соус'],
     });
-    const modelTurns: string[] = [];
-    if (run.Graph == null) throw new Error('Missing graph');
-    run.Graph.overrideModel = {
-      invoke: async (messages: BaseMessage[]) => {
-        const latest = messages[messages.length - 1];
-        const feedback = latest?.getType() === 'tool' ? String(latest.content) : '';
-        modelTurns.push(feedback);
-        if (feedback.includes('structure is valid')) return new AIMessageChunk(corrected);
-        const draft = feedback ? mixed : unfenced;
-        return new AIMessageChunk({
-          content: '',
-          tool_calls: [
-            {
-              id: `check-${modelTurns.length}`,
-              name: VALIDATE_MARKDOWN_ARTIFACT,
-              args: { draft: feedback.includes('Cuрица') ? corrected : draft },
-            },
-          ],
-        });
-      },
-    };
-
-    await run.processStream(
-      { messages: [new HumanMessage('Prepare a Markdown artifact')] },
-      { configurable: { thread_id: 'check-markdown' }, version: 'v2' },
-    );
-
-    expect(modelTurns).toEqual([
-      '',
-      expect.stringContaining('Line 2'),
-      expect.stringContaining('Line 3: Cuрица'),
-      expect.stringContaining('structure is valid'),
-    ]);
+    const corrected = draft
+      .replace('[chicκen]', '[chicken]')
+      .replace('![recеtte]', '![recette]')
+      .replace('Cuрица, а剩余酱汁', 'курица, а оставшийся соус');
+    expect(result).toContain('Check passed');
+    expect(result.endsWith(corrected)).toBe(true);
   });
+
+  it('uses paragraph evidence for casing and spelling without imposing a language', async () => {
+    const tool = createMarkdownArtifactTool();
+    const draft = 'На ужин Cuрица. Лёгкая кислинка. Кисinka важна.\n\nServe chicκen.';
+    const result = await tool.invoke({ draft, format: 'prose' });
+    expect(result).toContain('mid-sentence');
+    expect(result).toContain('кислинка');
+    const corrected = await tool.invoke({
+      revision: 1,
+      replacements: ['курица', 'Кислинка', 'chicken'],
+    });
+    expect(corrected).toContain(
+      'На ужин курица. Лёгкая кислинка. Кислинка важна.\n\nServe chicken.',
+    );
+  });
+
+  it('keeps the rest of unspaced text and checks the requested format', async () => {
+    const tool = createMarkdownArtifactTool();
+    const draft = '私は日本Ж語を勉強しています。OpenAIのAPIを使います。';
+    const feedback = await tool.invoke({ draft, format: 'prose' });
+    expect(feedback).toContain('Line 1: 日本Ж語');
+    expect(feedback).not.toContain('を勉強');
+    const edits = { revision: 1, replacements: ['日本語'] };
+    await expect(tool.invoke({ ...edits, format: 'artifact' })).resolves.toContain('No matching');
+    await expect(tool.invoke({ ...edits, format: 'prose' })).resolves.toContain(
+      draft.replace('Ж', ''),
+    );
+    await tool.invoke({ draft: '语句中间Ж有多余的字符', format: 'prose' });
+    await expect(tool.invoke({ revision: 3, replacements: ['语句'] })).resolves.toContain(
+      'Invalid replacement list',
+    );
+  });
+
+  it('checks revised words again and supersedes the old revision', async () => {
+    const tool = createMarkdownArtifactTool();
+    await tool.invoke({ draft: 'A chicκen dish.', format: 'prose' });
+    const next = await tool.invoke({ revision: 1, replacements: ['сhicken'] });
+    expect(next).toContain('Line 1: сhicken');
+    expect(next).toContain('revision=2');
+    await expect(tool.invoke({ revision: 1, replacements: ['old'] })).resolves.toContain(
+      'No matching',
+    );
+    await expect(tool.invoke({ revision: 2, replacements: ['chicken'] })).resolves.toContain(
+      'A chicken dish.',
+    );
+    await expect(tool.invoke({ revision: 2, replacements: ['old'] })).resolves.toContain(
+      'No matching',
+    );
+  });
+
+  it('isolates pending text across tools and expires it on a new full check', async () => {
+    const tool = createMarkdownArtifactTool();
+    const other = createMarkdownArtifactTool();
+    const edit = { revision: 1, replacements: ['chicken'] };
+    await tool.invoke({ draft: 'First chicκen.', format: 'prose' });
+    await expect(other.invoke(edit)).resolves.toContain('No matching');
+    await tool.invoke({ draft: unfenced });
+    await expect(tool.invoke(edit)).resolves.toContain('No matching');
+    await expect(tool.invoke({ draft: validDraft, ...edit })).resolves.toContain('No matching');
+    await expect(tool.invoke({})).resolves.toContain('complete draft');
+  });
+
+  it('accepts a redundant original draft but rejects conflicting text and ends no-op rechecks', async () => {
+    const tool = createMarkdownArtifactTool();
+    const draft = 'A chicκen dish.';
+    const args = { revision: 1, replacements: ['chicken'] };
+    await tool.invoke({ draft, format: 'prose' });
+    await expect(tool.invoke({ ...args, draft: 'Another chicκen.' })).resolves.toContain(
+      'No matching',
+    );
+    await expect(tool.invoke({ ...args, draft })).resolves.toContain('A chicken dish.');
+    await tool.invoke({ draft, format: 'prose' });
+    const unchanged = { revision: 3, replacements: ['chicκen'] };
+    await expect(tool.invoke(unchanged)).resolves.toContain('No changes applied');
+    await expect(tool.invoke(unchanged)).resolves.toContain('No matching');
+  });
+
+  it('rejects partial, oversized or structural edits without mutating the draft', async () => {
+    const tool = createMarkdownArtifactTool();
+    await tool.invoke({ draft: fenced('Cuрица') });
+    for (const replacements of [
+      [],
+      ['a', 'b'],
+      [''],
+      ['a'.repeat(49)],
+      ['[a](b)'],
+      ['a\n:::'],
+      ['`a`'],
+    ]) {
+      await expect(tool.invoke({ revision: 1, replacements })).resolves.toContain(
+        'Invalid replacement list',
+      );
+    }
+    await expect(tool.invoke({ revision: 1, replacements: ['Курица'] })).resolves.toContain(
+      fenced('Курица'),
+    );
+  });
+
+  it('shows distinct words after many repeats and asks for a full draft when edits are ambiguous', async () => {
+    const tool = createMarkdownArtifactTool();
+    const result = await tool.invoke({ draft: fenced('Cuрица\n'.repeat(20) + 'chicκen') });
+    expect(result.match(/Cuрица/g)).toHaveLength(1);
+    expect(result).toContain('Line 23: chicκen');
+    expect(result).not.toContain('revision=');
+    expect(result).toContain('complete draft');
+  });
+
+  it.each([
+    fenced('&#67;uрица'),
+    fenced('Cuрица &amp; text'),
+    fenced('[Cuрица][]\n\n[Cuрица]: https://example.org'),
+    fenced('![Cuрица]\n\n[Cuрица]: https://example.org'),
+    fenced('ordinary body').replace('Recipes', 'Rεcipes'),
+    fenced('аa аb аc аd аe аf аg аh аi'),
+    fenced('а'.repeat(49) + 'b'),
+  ])(
+    'falls back to a complete recheck for non-verbatim or incomplete findings (%#)',
+    async (draft) => {
+      const tool = createMarkdownArtifactTool();
+      const result = await tool.invoke({ draft });
+      expect(result).toContain('complete draft');
+      expect(result).not.toContain('revision=');
+      await expect(tool.invoke({ revision: 1, replacements: ['a'] })).resolves.toContain(
+        'No matching',
+      );
+    },
+  );
+
+  it.each(['complete draft', 'word edits'])(
+    'checks structure and spelling in the graph using %s',
+    async (mode) => {
+      const mixed = fenced('# Cuрица\n\nКисinka');
+      const corrected = fenced('# Курица\n\nКислинка');
+      jest.replaceProperty(process, 'env', { ...process.env, OPENAI_API_KEY: 'fixture' });
+      const run = await createRun({
+        signal: new AbortController().signal,
+        streaming: false,
+        streamUsage: false,
+        tokenCounter: () => 1,
+        agents: [
+          {
+            id: 'markdown-agent',
+            name: 'Markdown agent',
+            description: null,
+            avatar: null,
+            created_at: 0,
+            provider: Providers.OPENAI,
+            model: 'gpt-4o-mini',
+            model_parameters: {
+              temperature: null,
+              maxContextTokens: null,
+              max_context_tokens: null,
+              max_output_tokens: null,
+              top_p: null,
+              frequency_penalty: null,
+              presence_penalty: null,
+            },
+            artifacts: ArtifactModes.DEFAULT,
+          },
+        ],
+      });
+      const modelTurns: string[] = [];
+      if (run.Graph == null) throw new Error('Missing graph');
+      run.Graph.overrideModel = {
+        invoke: async (messages: BaseMessage[]) => {
+          const latest = messages[messages.length - 1];
+          const feedback = latest?.getType() === 'tool' ? String(latest.content) : '';
+          modelTurns.push(feedback);
+          if (feedback.includes('structure is valid') || feedback.includes('Check passed'))
+            return new AIMessageChunk(corrected);
+          const draft = feedback ? mixed : unfenced;
+          return new AIMessageChunk({
+            content: '',
+            tool_calls: [
+              {
+                id: `check-${modelTurns.length}`,
+                name: VALIDATE_MARKDOWN_ARTIFACT,
+                args:
+                  mode === 'word edits' && feedback.includes('Cuрица')
+                    ? { revision: 2, replacements: ['Курица', 'Кислинка'] }
+                    : { draft: feedback.includes('Cuрица') ? corrected : draft },
+              },
+            ],
+          });
+        },
+      };
+
+      await run.processStream(
+        { messages: [new HumanMessage('Prepare a Markdown artifact')] },
+        { configurable: { thread_id: 'check-markdown' }, version: 'v2' },
+      );
+
+      expect(modelTurns).toEqual([
+        '',
+        expect.stringContaining('Line 2'),
+        expect.stringContaining('Line 3: Cuрица'),
+        expect.stringContaining(mode === 'word edits' ? corrected : 'structure is valid'),
+      ]);
+    },
+  );
 });

@@ -40,7 +40,7 @@ This fork of LibreChat adds context accounting for OpenAI-compatible servers, op
 | --- | --- |
 | Markdown preview over LAN HTTP | The browser renders Markdown directly. Saved artifacts without an outer code fence retain their headings, links and images. |
 | Draft validation before the final answer | The built-in artifact prompt asks the model to run `validate_markdown_artifact` on its draft. The tool reports the line and format issue so the model can revise and recheck the draft before sending it. |
-| Mixed scripts in a word | The Markdown check points out unexpected changes of script within a word in titles, prose, link labels and image descriptions. It skips code and link destinations and allows common combinations such as Japanese kanji and kana. The model decides which words to correct in context. For long replies in any language, the prompt requests a check with `format="prose"`. |
+| Mixed scripts in a word | The Markdown check flags unexpected script changes in visible words, including titles and captions. It allows common combinations such as kanji and kana. The model can send just the corrected words for unambiguous matches. LibreChat rechecks the rebuilt draft, preserving code and URLs during these edits. Repeated words and ambiguous Markdown require a full draft. For long replies in any language, the prompt requests a check with `format="prose"`. |
 
 ### Diagnostics, interface and deployment
 

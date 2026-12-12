@@ -42,37 +42,136 @@ function hasMixedScripts(word: string): boolean {
 const MAX_EXAMPLES = 8;
 const MAX_WORD_LENGTH = 48;
 
-export function mixedScriptFeedback(
-  body: string,
-  firstLine = 1,
-  title?: string,
-): string | undefined {
+type Finding = { word: string; line: number; offset?: number; hint: string };
+
+function spellingHint(word: string, text: string, index: number): string {
+  const hints: string[] = [];
+  if (/^\p{Lu}/u.test(word)) {
+    const before = text.slice(Math.max(0, index - MAX_WORD_LENGTH), index);
+    const context = before.match(/(?:[\p{L}\p{M}]+[ \t]+){0,2}[\p{L}\p{M}]*\p{Ll}[ \t]+$/u);
+    if (context) {
+      hints.push(
+        `mid-sentence “${context[0]}___”: use lowercase unless capitalization is required`,
+      );
+    }
+  }
+  // Provide evidence from this paragraph, never an automatic transliteration.
+  const letters = Array.from(word.toLowerCase());
+  if (letters.length >= 5) {
+    const prefix = letters.slice(0, 3).join('');
+    for (const [other] of text.matchAll(/[\p{L}\p{M}]+/gu)) {
+      if (
+        other !== word &&
+        other.length <= MAX_WORD_LENGTH &&
+        other.toLowerCase().startsWith(prefix) &&
+        Math.abs(Array.from(other).length - letters.length) <= 1 &&
+        !hasMixedScripts(other)
+      ) {
+        hints.push(`compare nearby “${other}”`);
+        break;
+      }
+    }
+  }
+  return hints.length ? ` (${hints.join(', ')})` : '';
+}
+
+// Keep adjacent kana outside a damaged kanji compound. A letter run can
+// otherwise cover an entire sentence in text without spaces.
+function* mixedWords(text: string, line: number) {
+  for (const match of text.matchAll(/[\p{L}\p{M}]+|\n/gu)) {
+    const word = match[0];
+    if (word === '\n') {
+      line++;
+      continue;
+    }
+    if (!hasMixedScripts(word)) continue;
+
+    const parts = word.split(
+      /(?<=\p{sc=Han})(?=[\p{sc=Hira}\p{sc=Kana}])|(?<=[\p{sc=Hira}\p{sc=Kana}])(?=\p{sc=Han})/u,
+    );
+    let index = match.index;
+    for (const part of parts) {
+      if (parts.length === 1 || hasMixedScripts(part)) yield { word: part, index, line };
+      index += part.length;
+    }
+  }
+}
+
+export function checkScripts(body: string, firstLine = 1, title?: string) {
   const latinOnly = /^[\p{sc=Latin}\p{sc=Common}\p{sc=Inherited}]*$/u;
   if (latinOnly.test(title ?? '') && latinOnly.test(body)) return;
 
-  const examples = new Set<string>();
-  const check = (text: string, start: number) => {
-    let line = start;
-    for (const [word] of text.matchAll(/[\p{L}\p{M}]+|\n/gu)) {
-      if (word === '\n') {
-        line++;
-      } else if (hasMixedScripts(word)) {
-        examples.add(word.length > MAX_WORD_LENGTH ? `Line ${line}` : `Line ${line}: ${word}`);
-        if (examples.size >= MAX_EXAMPLES) return;
+  // Repeats should not crowd out later findings. A repeated word may need
+  // different casing or translations, so require a full draft in that case.
+  const examples = new Map<string, Finding>();
+  let truncated = false;
+  const check = (text: string, start: number, offset?: number) => {
+    for (const { word, index, line } of mixedWords(text, start)) {
+      const previous = examples.get(word);
+      if (previous) {
+        previous.offset = undefined;
+        continue;
       }
+      if (examples.size === MAX_EXAMPLES) {
+        truncated = true;
+        return;
+      }
+      examples.set(word, {
+        word,
+        line,
+        hint: word.length > MAX_WORD_LENGTH ? '' : spellingHint(word, text, index),
+        offset: offset == null || word.length > MAX_WORD_LENGTH ? undefined : offset + index,
+      });
     }
   };
 
   if (title != null) check(title, 1);
-  for (const { value, line } of markdownProse(body)) {
-    if (examples.size >= MAX_EXAMPLES) break;
-    check(value, firstLine + line - 1);
+  for (const { value, line, offset } of markdownProse(body)) {
+    check(value, firstLine + line - 1, offset);
+    if (truncated) break;
   }
   if (examples.size === 0) return;
 
-  return [
+  const findings = Array.from(examples.values());
+  const feedback = [
     'Check these words for accidental changes of writing system:',
-    ...examples,
-    'Restore only the affected words in the language intended by the surrounding text. Preserve natural combinations of scripts, proper names, URLs and code.',
-  ].join('\n');
+    ...findings.map(({ line, word, hint }) =>
+      word.length > MAX_WORD_LENGTH ? `Line ${line}` : `Line ${line}: ${word}${hint}`,
+    ),
+    truncated ? 'More words are affected. Check the entire draft.' : undefined,
+    'Check all occurrences. Use nearby spelling and sentence case. Preserve intentional spellings, names, code and URLs.',
+  ]
+    .filter(Boolean)
+    .join('\n');
+  const editable = !truncated && findings.every((item) => item.offset != null);
+  return { feedback, edits: editable ? findings : undefined };
+}
+
+export type PendingEdits = { body: string; findings: Finding[] };
+
+/** Apply only the reported spans, in source order. Never search and replace globally. */
+export function replaceWords(
+  { body, findings }: PendingEdits,
+  replacements: string[],
+): string | undefined {
+  if (replacements.length !== findings.length) return;
+  let result = '';
+  let cursor = 0;
+  for (const [index, { word, offset }] of findings.entries()) {
+    const replacement = replacements[index];
+    if (
+      offset == null ||
+      offset < cursor ||
+      !body.startsWith(word, offset) ||
+      replacement.length > MAX_WORD_LENGTH ||
+      // A large deletion can drop the rest of an unsegmented phrase.
+      Array.from(replacement).length * 2 < Array.from(word).length ||
+      !/^\p{L}[\p{L}\p{M}]*(?:[ '\u2019-]\p{L}[\p{L}\p{M}]*)*$/u.test(replacement)
+    ) {
+      return;
+    }
+    result += body.slice(cursor, offset) + replacement;
+    cursor = offset + word.length;
+  }
+  return result + body.slice(cursor);
 }

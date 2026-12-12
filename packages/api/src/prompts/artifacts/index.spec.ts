@@ -31,6 +31,7 @@ describe('generateArtifactsPrompt', () => {
     expect(defaultPrompt).toContain('long ordinary reply in any language');
     expect(defaultPrompt).toContain('format="prose" without an artifact wrapper');
     expect(defaultPrompt).toContain('Skip this step for short replies');
+    expect(defaultPrompt).toContain('revision and replacements');
   });
 
   it('gives every provider the same default prompt', () => {
