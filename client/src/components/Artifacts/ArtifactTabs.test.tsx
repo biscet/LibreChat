@@ -1,6 +1,6 @@
 import React from 'react';
 import * as Tabs from '@radix-ui/react-tabs';
-import { render, waitFor } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { Artifact } from '~/common';
 import ArtifactTabs from './ArtifactTabs';
@@ -82,6 +82,48 @@ function renderArtifact(artifact: Artifact, activeTab: 'code' | 'preview' = 'cod
     </Tabs.Root>,
   );
 }
+
+describe('ArtifactTabs Markdown preview', () => {
+  const artifact: Artifact = {
+    id: 'markdown-1',
+    type: 'text/md',
+    title: 'Recipes',
+    index: 0,
+    content: '# Recipes\n\n[Source](https://example.com)\n\n![Photo](https://example.com/meal.jpg)',
+    lastUpdateTime: 1,
+  };
+
+  it('renders Markdown natively with links and images', () => {
+    mockUseGetStartupConfig.mockClear();
+    const { container } = renderArtifact(artifact, 'preview');
+    expect(screen.getByRole('heading', { name: 'Recipes' })).toBeVisible();
+    expect(screen.getByRole('link', { name: 'Source' })).toHaveAttribute(
+      'href',
+      'https://example.com',
+    );
+    expect(screen.getByRole('img', { name: 'Photo' })).toHaveAttribute(
+      'src',
+      'https://example.com/meal.jpg',
+    );
+    expect(container.querySelector('iframe')).toBeNull();
+    expect(mockUseGetStartupConfig).not.toHaveBeenCalled();
+  });
+
+  it('renders the current edit without interpreting HTML or unsafe URLs', () => {
+    mockCodeArtifactId = artifact.id;
+    mockCurrentCode =
+      '# Updated\n\n[Unsafe](javascript:alert%281%29)\n\n<iframe src="/api"></iframe>';
+    try {
+      const { container } = renderArtifact(artifact, 'preview');
+      expect(screen.getByRole('heading', { name: 'Updated' })).toBeVisible();
+      expect(container.querySelector('a[href^="javascript:"]')).toBeNull();
+      expect(container.querySelector('iframe')).toBeNull();
+    } finally {
+      mockCodeArtifactId = undefined;
+      mockCurrentCode = undefined;
+    }
+  });
+});
 
 describe('ArtifactTabs Mermaid editing', () => {
   beforeEach(() => {

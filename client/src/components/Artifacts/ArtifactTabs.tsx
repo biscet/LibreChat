@@ -1,13 +1,15 @@
 import { Suspense, useRef } from 'react';
+import remarkGfm from 'remark-gfm';
+import ReactMarkdown from 'react-markdown';
 import { Spinner } from '@librechat/client';
 import * as Tabs from '@radix-ui/react-tabs';
 import type { SandpackPreviewRef } from '@codesandbox/sandpack-react/unstyled';
 import type { editor } from 'monaco-editor';
 import type { ProcessedMermaidSvg } from '~/utils/diagram/export';
+import { isMarkdownArtifactType, normalizeArtifactType } from '~/utils/artifacts';
 import { MermaidRenderer } from '~/components/Messages/Content/Mermaid/Mermaid';
 import { MERMAID_ARTIFACT_TYPE, type Artifact } from '~/common/artifacts';
 import { useArtifactCode } from '~/Providers/EditorContext';
-import { normalizeArtifactType } from '~/utils/artifacts';
 import { ArtifactCodeEditor } from './ArtifactCodeEditor';
 import { lazyWithRecovery } from '~/lib/assets/lazy';
 import { useLocalize } from '~/hooks';
@@ -85,7 +87,71 @@ function MermaidArtifactTabs({
   );
 }
 
+function MarkdownArtifactTabs({
+  artifact,
+  isSharedConvo,
+}: Pick<ArtifactTabsProps, 'artifact' | 'isSharedConvo'>) {
+  const editedCode = useArtifactCode(artifact.id);
+  const monacoRef = useRef<editor.IStandaloneCodeEditor | null>(null);
+
+  return (
+    <div className="flex h-full w-full flex-col">
+      <Tabs.Content
+        value="code"
+        id="artifacts-code"
+        className="h-full w-full grow overflow-auto"
+        tabIndex={-1}
+      >
+        <ArtifactCodeEditor
+          artifact={artifact}
+          monacoRef={monacoRef}
+          readOnly={isSharedConvo === true || artifact.index == null}
+        />
+      </Tabs.Content>
+      <Tabs.Content
+        value="preview"
+        className="min-h-0 w-full flex-1 overflow-auto p-4 break-words"
+        tabIndex={-1}
+      >
+        <div className="markdown prose text-text-primary max-w-none">
+          <ReactMarkdown remarkPlugins={[remarkGfm]} skipHtml components={markdownComponents}>
+            {editedCode ?? artifact.content ?? ''}
+          </ReactMarkdown>
+        </div>
+      </Tabs.Content>
+    </div>
+  );
+}
+
+const markdownComponents = {
+  a: ({
+    node: _node,
+    children,
+    ...props
+  }: React.ComponentPropsWithoutRef<'a'> & { node?: unknown }) => (
+    <a {...props} target="_blank" rel="noopener noreferrer">
+      {children}
+    </a>
+  ),
+  img: ({
+    node: _node,
+    src,
+    ...props
+  }: React.ComponentPropsWithoutRef<'img'> & { node?: unknown }) => (
+    <img
+      {...props}
+      src={src && /^https?:\/\//i.test(src) ? src : undefined}
+      loading="lazy"
+      referrerPolicy="no-referrer"
+    />
+  ),
+};
+
 export default function ArtifactTabs(props: ArtifactTabsProps) {
+  if (isMarkdownArtifactType(props.artifact.type)) {
+    return <MarkdownArtifactTabs artifact={props.artifact} isSharedConvo={props.isSharedConvo} />;
+  }
+
   if (normalizeArtifactType(props.artifact.type ?? '') === MERMAID_ARTIFACT_TYPE) {
     return (
       <MermaidArtifactTabs

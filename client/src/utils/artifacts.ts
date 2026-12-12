@@ -578,6 +578,10 @@ export function normalizeArtifactType(type: string): string {
   return lookupOwn(ARTIFACT_TYPE_ALIASES, key) ?? (CANONICAL_ARTIFACT_TYPES.has(key) ? key : type);
 }
 
+export function isMarkdownArtifactType(type?: string): boolean {
+  return type != null && normalizeArtifactType(type) === TOOL_ARTIFACT_TYPES.MARKDOWN;
+}
+
 const ARTIFACT_ROW_KINDS: Record<string, ArtifactRowKind> = {
   [TOOL_ARTIFACT_TYPES.HTML]: {
     lang: 'html',

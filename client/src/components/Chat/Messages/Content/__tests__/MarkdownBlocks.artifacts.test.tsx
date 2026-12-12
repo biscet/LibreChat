@@ -220,6 +220,14 @@ describe('artifact directive grammar', () => {
     expect(artifactNode.getAttribute('data-content')).toBe('hello\n');
   });
 
+  it('preserves the original headings, links and images of saved unfenced Markdown', async () => {
+    const source =
+      '# Recipes\n\n### 1. Satsivi\n\n![Photo](https://example.com/meal.jpg)\n\n[Recipe](https://example.com/recipe)\n';
+    renderMessage(`${opening}\n${source}:::`, false);
+    const artifactNode = await screen.findByTestId('art');
+    expect(artifactNode).toHaveAttribute('data-content', source);
+  });
+
   it.each([
     [
       'a space before the attributes',
