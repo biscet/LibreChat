@@ -31,7 +31,91 @@ describe('Markdown artifact validation', () => {
     );
   });
 
-  it('feeds validation back to the model before collecting its final answer', async () => {
+  it('reports all suspect words in one pass, including the title, link labels and alt text', async () => {
+    const draft = fenced(
+      [
+        '# Полло ал матtone',
+        '[Cuрица](https://example.org/aбв)',
+        '![Вкуcно](image.png)',
+        '',
+        'Получилось aromатно, а剩余酱汁 выпаривают.',
+        'Кисinka в соусе.',
+      ].join('\r\n'),
+    ).replace('title="Recipes"', 'title="Рецептs"');
+    const result = await createMarkdownArtifactTool().invoke({ draft });
+    expect(result).toContain('Line 1: Рецептs');
+    expect(result).toContain('Line 3: матtone');
+    expect(result).toContain('Line 4: Cuрица');
+    expect(result).toContain('Line 5: Вкуcно');
+    expect(result).toContain('Line 7: aromатно');
+    expect(result).toContain('Line 7: а剩余酱汁');
+    expect(result).toContain('Line 8: Кисinka');
+    expect(result).not.toContain('aбв');
+    expect(result).not.toContain('structure is valid');
+    expect(result).toContain('run this check again');
+  });
+
+  it('accepts distinct words, other languages, paths in links, and code verbatim', async () => {
+    const draft = fenced(
+      [
+        'Курица по рецепту Serious Eats. Пример перевода — 剩余酱汁.',
+        'API-клиент, Qwen4, iPhone, IT-компания, Москва / Moscow.',
+        'Кислинка. Получилось ароматно, а оставшийся соус выпаривают.',
+        '[Курица](https://example.org/путьabc) ![Фото](imgКурица.png)',
+        'https://example.org/словоtest <https://example.org/ещёtest>',
+        '[источник][ссылкаabc]',
+        '',
+        '[ссылкаabc]: https://example.org/тестabc',
+        '',
+        'Inline `testКод` and ``aа`b``.',
+        '',
+        '~~~js',
+        'const mixedПеременная = 1;',
+        '~~~',
+        '',
+        '    var кодExample;',
+      ].join('\n'),
+    );
+    await expect(createMarkdownArtifactTool().invoke({ draft })).resolves.toContain(
+      'structure is valid',
+    );
+  });
+
+  it('checks ordinary prose on request without bypassing artifact validation', async () => {
+    const tool = createMarkdownArtifactTool();
+    const draft = 'Первый абзац.\n\nКисinka в соусе.';
+    await expect(tool.invoke({ draft })).resolves.toContain('Line 1');
+    await expect(tool.invoke({ draft, format: 'prose' })).resolves.toContain('Line 3: Кисinka');
+    await expect(tool.invoke({ draft: 'Кислинка в соусе.', format: 'prose' })).resolves.toContain(
+      'No mixed-script words',
+    );
+    await expect(tool.invoke({ draft: unfenced, format: 'prose' })).resolves.toContain('Line 2');
+  });
+
+  it('reports spelling and missing fences together on the first attempt', async () => {
+    const tool = createMarkdownArtifactTool();
+    const draft = [opening, '# Cuрица', 'Кисinka', ':::'].join('\n');
+    const result = await tool.invoke({ draft });
+    expect(result).toContain('Line 2: Wrap');
+    expect(result).toContain('Line 2: Cuрица');
+    expect(result).toContain('Line 3: Кисinka');
+    expect(result).not.toContain('keep the draft as written');
+    expect(result).not.toContain('End the artifact');
+    await expect(tool.invoke({ draft: draft.slice(0, -3) })).resolves.toContain('End the artifact');
+  });
+
+  it('bounds feedback on repetitive output', async () => {
+    const tool = createMarkdownArtifactTool();
+    const word = 'а'.repeat(5000) + 'b';
+    const result = await tool.invoke({ draft: fenced(word + '\nКисinka'.repeat(1000)) });
+    expect(result).not.toContain(word);
+    expect(result).toContain('Line 4: Кисinka');
+    expect(result.length).toBeLessThan(800);
+  });
+
+  it('checks structure and spelling before collecting the final answer', async () => {
+    const mixed = fenced('# Cuрица\n\nКисinka');
+    const corrected = fenced('# Курица\n\nКислинка');
     jest.replaceProperty(process, 'env', { ...process.env, OPENAI_API_KEY: 'fixture' });
     const run = await createRun({
       signal: new AbortController().signal,
@@ -67,14 +151,15 @@ describe('Markdown artifact validation', () => {
         const latest = messages[messages.length - 1];
         const feedback = latest?.getType() === 'tool' ? String(latest.content) : '';
         modelTurns.push(feedback);
-        if (feedback.includes('structure is valid')) return new AIMessageChunk(validDraft);
+        if (feedback.includes('structure is valid')) return new AIMessageChunk(corrected);
+        const draft = feedback ? mixed : unfenced;
         return new AIMessageChunk({
           content: '',
           tool_calls: [
             {
               id: `check-${modelTurns.length}`,
               name: VALIDATE_MARKDOWN_ARTIFACT,
-              args: { draft: feedback ? validDraft : unfenced },
+              args: { draft: feedback.includes('Cuрица') ? corrected : draft },
             },
           ],
         });
@@ -89,6 +174,7 @@ describe('Markdown artifact validation', () => {
     expect(modelTurns).toEqual([
       '',
       expect.stringContaining('Line 2'),
+      expect.stringContaining('Line 3: Cuрица'),
       expect.stringContaining('structure is valid'),
     ]);
   });

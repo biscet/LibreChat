@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { ArtifactModes } from 'librechat-data-provider';
 import { tool } from '@librechat/agents/langchain/tools';
+import { mixedScriptFeedback } from './prose';
 
 export const VALIDATE_MARKDOWN_ARTIFACT = 'validate_markdown_artifact';
 
@@ -23,7 +24,9 @@ function closesFence(line: string, marker: string): boolean {
   return closing?.startsWith(marker) === true && suffix.trim() === '';
 }
 
-type Validation = { ok: true } | { ok: false; line: number; issue: string };
+type Validation =
+  | { ok: true; title: string; body: string }
+  | { ok: false; line: number; issue: string };
 
 function checkDraft(draft: string): Validation {
   const lines = draft.replace(/^(?:[ \t]*\r?\n)+|(?:\r?\n[ \t]*)+$/g, '').split(/\r?\n/);
@@ -40,10 +43,11 @@ function checkDraft(draft: string): Validation {
     (match): [string, string] => [match[1], match[2].trim()],
   );
   const attributes = new Map(entries);
+  const title = attributes.get('title');
   if (
     entries.length !== 3 ||
     !attributes.get('identifier') ||
-    !attributes.get('title') ||
+    !title ||
     !TYPES.has(attributes.get('type') ?? '')
   ) {
     return {
@@ -54,14 +58,23 @@ function checkDraft(draft: string): Validation {
   }
 
   const outer = readFence(lines[1] ?? '');
+  const closeIndex = lines.length - 1;
   if (!outer) {
+    // An unfenced body is still readable. Report word issues in the same round.
+    const closed = CLOSE_ARTIFACT.test(lines[closeIndex]);
+    const body = lines.slice(1, closed ? closeIndex : lines.length).join('\n');
     return {
       ok: false,
       line: 2,
-      issue: 'Wrap the entire Markdown body in a fence longer than any code fence inside it.',
+      issue: [
+        'Wrap the entire Markdown body in a fence longer than any code fence inside it.',
+        closed ? undefined : 'End the artifact with ::: on its own line.',
+        mixedScriptFeedback(body, 2, title),
+      ]
+        .filter(Boolean)
+        .join('\n'),
     };
   }
-  const closeIndex = lines.length - 1;
   if (!CLOSE_ARTIFACT.test(lines[closeIndex])) {
     return { ok: false, line: lines.length, issue: 'End the artifact with ::: on its own line.' };
   }
@@ -98,23 +111,39 @@ function checkDraft(draft: string): Validation {
   if (!hasContent) {
     return { ok: false, line: 3, issue: 'Add the complete Markdown body inside the outer fence.' };
   }
-  return { ok: true };
+  return { ok: true, title, body: lines.slice(2, closeIndex - 1).join('\n') };
+}
+
+function reviewProse(body: string, title?: string): string {
+  const feedback = mixedScriptFeedback(body, title == null ? 1 : 3, title);
+  if (feedback) {
+    return `${feedback}\nAfter corrections, run this check again before answering. If all examples are intentional, keep the draft as written.`;
+  }
+  return title == null
+    ? 'No mixed-script words found. Use the checked text in your reply.'
+    : 'Markdown artifact structure is valid. Use the checked draft in your final answer.';
 }
 
 export function createMarkdownArtifactTool() {
   return tool(
-    ({ draft }) => {
-      const validation = checkDraft(draft);
-      if (validation.ok) {
-        return 'Markdown artifact structure is valid. Use the checked draft in your final answer.';
+    ({ draft, format }) => {
+      if (format === 'prose' && !draft.trimStart().startsWith(':::artifact')) {
+        return reviewProse(draft);
       }
-      return `Line ${validation.line}: ${validation.issue} Fix the draft and run this check again before answering.`;
+      const validation = checkDraft(draft);
+      if (!validation.ok) {
+        return `Line ${validation.line}: ${validation.issue} Fix the draft and run this check again before answering.`;
+      }
+      return reviewProse(validation.body, validation.title);
     },
     {
       name: VALIDATE_MARKDOWN_ARTIFACT,
       description:
-        'Checks a draft Markdown artifact for rendering problems before publishing it. Pass one complete :::artifact draft, including its opening line and final :::.',
-      schema: z.object({ draft: z.string().describe('One complete Markdown artifact draft') }),
+        'Check a complete Markdown artifact for rendering problems and mixed-script words, or use format="prose" to check ordinary reply text for mixed-script words.',
+      schema: z.object({
+        draft: z.string().min(1).describe('Complete :::artifact block or ordinary reply text'),
+        format: z.enum(['artifact', 'prose']).optional().describe('Defaults to artifact'),
+      }),
     },
   );
 }

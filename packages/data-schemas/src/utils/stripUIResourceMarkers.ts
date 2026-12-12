@@ -1,12 +1,6 @@
-import { gfm } from 'micromark-extension-gfm';
-import { gfmFromMarkdown } from 'mdast-util-gfm';
-import { mathFromMarkdown } from 'mdast-util-math';
-import { math } from 'micromark-extension-llm-math';
-import { fromMarkdown } from 'mdast-util-from-markdown';
-import { directive } from 'micromark-extension-directive';
 import { decodeString } from 'micromark-util-decode-string';
-import { directiveFromMarkdown } from 'mdast-util-directive';
 import { Constants, ContentTypes } from 'librechat-data-provider';
+import { parseMessageMarkdown } from './markdown';
 
 const UI_RESOURCE_PATTERN = /\\ui\{[\w]+(?:,[\w]+)*\}/g;
 const CITATION_CLEANUP = /\\ue20[0-46]|[\ue200-\ue204\ue206]/g;
@@ -407,14 +401,7 @@ function findUIResourceMarkerRanges(text: string): Array<[number, number]> {
     return [];
   }
   const ranges: Array<[number, number]> = [];
-  collectMarkerRanges(
-    fromMarkdown(text, {
-      extensions: [gfm(), directive(), math({ singleDollarTextMath: false })],
-      mdastExtensions: [gfmFromMarkdown(), directiveFromMarkdown(), mathFromMarkdown()],
-    }) as unknown as MarkdownNode,
-    text,
-    ranges,
-  );
+  collectMarkerRanges(parseMessageMarkdown(text), text, ranges);
   return ranges;
 }
 

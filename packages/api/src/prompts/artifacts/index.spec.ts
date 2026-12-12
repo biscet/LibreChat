@@ -26,6 +26,12 @@ describe('generateArtifactsPrompt', () => {
     ).toBeNull();
   });
 
+  it('distinguishes a long Cyrillic reply from an artifact draft', () => {
+    expect(defaultPrompt).toContain('validate_markdown_artifact');
+    expect(defaultPrompt).toContain('format="prose" without an artifact wrapper');
+    expect(defaultPrompt).toContain('Skip this step for short replies');
+  });
+
   it('gives every provider the same default prompt', () => {
     expect(promptFor(EModelEndpoint.anthropic, ArtifactModes.DEFAULT)).toBe(defaultPrompt);
     expect(promptFor(EModelEndpoint.bedrock, ArtifactModes.DEFAULT)).toBe(defaultPrompt);

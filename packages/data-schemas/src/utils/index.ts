@@ -7,6 +7,7 @@ export { tenantSafeBulkWrite } from './tenantBulkWrite';
 export * from './transactions';
 export * from './objectId';
 export * from './yaml';
+export { markdownProse } from './markdown';
 export * from './stripUIResourceMarkers';
 export * from './fading';
 export * from './eviction';
