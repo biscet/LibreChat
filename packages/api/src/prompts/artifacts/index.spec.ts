@@ -26,6 +26,14 @@ describe('generateArtifactsPrompt', () => {
     ).toBeNull();
   });
 
+  it('requests a prose check for long replies in any language', () => {
+    expect(defaultPrompt).toContain('validate_markdown_artifact');
+    expect(defaultPrompt).toContain('long ordinary reply in any language');
+    expect(defaultPrompt).toContain('format="prose" without an artifact wrapper');
+    expect(defaultPrompt).toContain('Skip this step for short replies');
+    expect(defaultPrompt).toContain('revision and replacements');
+  });
+
   it('gives every provider the same default prompt', () => {
     expect(promptFor(EModelEndpoint.anthropic, ArtifactModes.DEFAULT)).toBe(defaultPrompt);
     expect(promptFor(EModelEndpoint.bedrock, ArtifactModes.DEFAULT)).toBe(defaultPrompt);

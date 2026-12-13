@@ -2,7 +2,7 @@
 
 [По-русски](#ru)
 
-Add this top-level block to `librechat.yaml` and restart the API. Omit the block or set `enabled: false` to keep existing prompts and artifact validation.
+Add this top-level block to `librechat.yaml` and restart the API. Omit the block or set `enabled: false` to use the standard draft checks when artifacts are enabled.
 
 ```yaml
 markdownQuality:
@@ -51,6 +51,18 @@ On an explicit JSON-only request such as “Return only JSON”, the server repl
 
 The shared Markdown parser builds a syntax tree with GitHub Flavored Markdown, directives and math support. Rules check heading levels, fences, lists, table shape, emphasis, dense paragraphs, link names, empty destinations and image descriptions. Quoted passages, code samples and non-Markdown artifacts stay opaque. Readability, accessible names and SEO checks are heuristics. Decorative images may intentionally have empty alt text. No URLs are fetched.
 
+## Checking words in drafts
+
+With the built-in artifact instructions enabled, the model can use `validate_markdown_artifact` before sending an answer. The active mode determines how it handles mixed scripts.
+
+| Mode | Draft review |
+| --- | --- |
+| Standard, without an active Markdown profile | The tool checks the artifact wrapper and visible words. The prompt also suggests `format="prose"` for long ordinary replies in any language. The model can send a revision number and replacements for unique matches. Repeated words, ambiguous positions and title edits require a full draft. |
+| `feedback` or `repair` | One optional artifact check reports structural issues first. If the feedback budget allows, it also flags the first line with a possible script change. The tool returns line numbers and instructions without quoting the draft. The model applies the advice directly. |
+| `prompt` | Guidance only. The built-in draft tool is unavailable. |
+
+For example, the standard tool can flag the Latin `c` in `теcт`. A word edit changes only the reported span, leaving code and link destinations intact. If a replacement looks incomplete or unexpectedly capitalized, the model can confirm the original or suggested spelling in one extra step. These checks depend on the model calling the tool. They do not automatically rewrite saved replies.
+
 ## Streaming and cost
 
 - The common guidance stays in the stable prefix. One profile hint goes in the dynamic instructions. Together they cost 79 to 86 tokens with `o200k_base`, excluding chat framing, tools and revision advice. Other tokenizers vary.
@@ -66,7 +78,7 @@ The [mock tests](#tests) exercise graph streaming, persistence, the revision act
 
 ## Качество Markdown для локальных моделей
 
-Добавьте блок в корень `librechat.yaml` и перезапустите API. Если блока нет или указано `enabled: false`, сохраняется прежнее поведение.
+Добавьте блок в корень `librechat.yaml` и перезапустите API. Если блока нет или указано `enabled: false`, для включённых артефактов действует стандартная проверка черновиков.
 
 ```yaml
 markdownQuality:
@@ -100,6 +112,18 @@ markdownQuality:
 | `artifact` | Самостоятельный документ. Обёртка и Markdown внутри неё проверяются отдельно. Статья или инструкция внутри артефакта сохраняет свой профиль. |
 
 Встроенный парсер строит синтаксическое дерево Markdown с поддержкой GFM, директив и формул. Проверка охватывает иерархию заголовков, блоки кода, списки, таблицы, перегруженные абзацы, выделения, подписи ссылок, пустые адреса и описания изображений. Цитаты, содержимое примеров кода и артефакты других типов пропускаются. Оценки читаемости, доступности и SEO ориентировочны. У декоративных изображений пустой alt допустим. Сетевых проверок ссылок нет.
+
+### Проверка слов в черновике
+
+Когда включены встроенные инструкции для артефактов, модель может вызвать `validate_markdown_artifact` перед отправкой ответа. Способ проверки зависит от активного режима.
+
+| Режим | Проверка черновика |
+| --- | --- |
+| Стандартный, без активного профиля Markdown | Инструмент проверяет обёртку артефакта и слова в видимом тексте. Для длинных обычных ответов на любом языке инструкция предлагает `format="prose"`. Если позиция слова однозначна, модель может прислать номер редакции и список замен. Для повторов, неоднозначных позиций и правки названия артефакта нужен полный черновик. |
+| `feedback` или `repair` | За одну проверку артефакта модель получает замечания к структуре. Если лимит замечаний позволяет, инструмент также указывает первую строку с возможным смешением алфавитов. Он возвращает номера строк и рекомендации без цитат из черновика. Модель вносит правки сразу. |
+| `prompt` | Действуют только подсказки. Встроенный инструмент проверки черновика недоступен. |
+
+Например, стандартная проверка может заметить латинскую `c` в слове `теcт`. При замене меняется только отмеченное слово. Код и адреса ссылок сохраняются. Если после замены могла пропасть буква или появиться лишняя заглавная, модель за один дополнительный шаг выбирает своё или предложенное написание. Для проверки модель должна вызвать инструмент. Сохранённые ответы автоматически не переписываются.
 
 ### Контекст и границы правки
 

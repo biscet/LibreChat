@@ -157,7 +157,7 @@ describe('Optional Markdown artifact feedback', () => {
     expect(reviewArtifact('\n\nwrong header', 'docs', 1)[0].line).toBe(3);
   });
 
-  it('retains the original wrapper-only interaction when the feature is not configured', async () => {
+  it('allows repeated draft checks when the feature is not configured', async () => {
     const tool = createMarkdownArtifactTool();
     await expect(tool.invoke({ draft: opening })).resolves.toContain('run this check again');
     await expect(tool.invoke({ draft })).resolves.toContain('structure is valid');
@@ -173,6 +173,27 @@ describe('Optional Markdown artifact feedback', () => {
     await expect(createMarkdownArtifactTool(settings).invoke({ draft })).resolves.toContain(
       'Line 7:',
     );
+  });
+
+  it('combines word and structure advice in one bounded check without quoting the draft', async () => {
+    const draft = '\r\n' + wrap('# Sample\n\n### Setup\n\nКисinka в соусе.');
+    const tool = createMarkdownArtifactTool(settings);
+    const feedback = await tool.invoke({ draft });
+    expect(feedback).toContain('Line 6: Use the next heading level');
+    expect(feedback).toContain('Line 8: Check for mixed scripts');
+    expect(feedback).not.toMatch(/Кисinka|соусе|revision|replacements/);
+    await expect(tool.invoke({ draft })).resolves.toContain('Skip further checks');
+    await expect(
+      createMarkdownArtifactTool({ ...settings, maxIssues: 1 }).invoke({ draft }),
+    ).resolves.not.toContain('mixed scripts');
+  });
+
+  it('keeps script checks out of code, link destinations and saved Markdown advice', async () => {
+    const draft = wrap('# Температура\n\n`Cuрица` [Recipe](/Кисinka)');
+    await expect(createMarkdownArtifactTool(settings).invoke({ draft })).resolves.toContain(
+      'structure is valid',
+    );
+    expect(reviewMarkdown(wrap('# Cuрица'), 'artifact', settings)).toEqual([]);
   });
 
   it('skips oversized drafts and accepts a valid document with advice enabled', async () => {

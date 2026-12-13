@@ -734,6 +734,34 @@ function replyResponses(text) {
       ],
     };
   }
+  if (text === 'E2E_MIXED_SCRIPT_DRAFT') {
+    const draft = 'Куpица в духовке. [Рецепт](/recipe) и код `Куpица`.';
+    const name = 'validate_markdown_artifact';
+    return {
+      responses: [''],
+      resolveInvocation: (messages) => {
+        const first = findLastToolMessage(messages, 'check_draft');
+        if (!first) {
+          const args = { draft, format: 'prose' };
+          return { toolCalls: [{ id: 'check_draft', name, args, type: 'tool_call' }] };
+        }
+        if (!getContentText(first.content).includes('revision=1')) {
+          return { response: 'Missing word revision' };
+        }
+        const edited = findLastToolMessage(messages, 'replace_word');
+        if (!edited) {
+          const args = { revision: 1, replacements: ['Курица'] };
+          return { toolCalls: [{ id: 'replace_word', name, args, type: 'tool_call' }] };
+        }
+        const result = getContentText(edited.content);
+        return {
+          response: result.startsWith('Check passed.')
+            ? result.split('\n\n').at(-1)
+            : 'Edit failed',
+        };
+      },
+    };
+  }
   if (text.includes(MARKDOWN_REPAIR_MARKER)) {
     return { responses: ['# Overview\n\n### Setup\n\nKeep `### literal` here.'] };
   }

@@ -5,7 +5,7 @@ import { components } from './components';
 
 const uiComponentNames = Object.keys(artifactUIComponents).join(', ');
 
-const artifactCheck = `Before writing a Markdown artifact in the chat, send the complete draft to ${VALIDATE_MARKDOWN_ARTIFACT}. If the tool finds an issue, fix it and recheck the draft before answering. Publish the exact checked draft in the final answer. If you cannot complete the check, use ordinary Markdown in the chat. Ordinary Markdown does not need this tool.`;
+const artifactCheck = `Before writing a Markdown artifact in the chat, send the complete draft to ${VALIDATE_MARKDOWN_ARTIFACT}. Fix formatting errors and accidental script changes inside words, then recheck before answering. When the check offers a revision number, use only revision and replacements for word corrections. For other changes send the complete corrected draft. Keep intentional spellings. Do not change unrelated text or URLs while correcting a word. Publish the exact checked draft in the final answer. If you cannot complete the check, use ordinary Markdown in the chat. For a long ordinary reply in any language, especially when using multilingual sources, check the text with the same tool using format="prose" without an artifact wrapper. Skip this step for short replies.`;
 
 /** Replace only the built-in check instruction, never user-authored artifact instructions. */
 export function adaptArtifactCheck(instructions: string, toolEnabled: boolean): string {

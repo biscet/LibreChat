@@ -108,6 +108,10 @@ async function enableBuiltinTool(page: Page, label: string) {
   await expect(page.getByRole('dialog', { name: 'Attach and tools' })).toHaveCount(0);
 }
 
+export async function enableArtifacts(page: Page) {
+  await enableBuiltinTool(page, 'Artifacts');
+}
+
 /** Enable the ephemeral Skills capability from the composer palette. */
 export async function enableSkills(page: Page) {
   await enableBuiltinTool(page, 'Skills');

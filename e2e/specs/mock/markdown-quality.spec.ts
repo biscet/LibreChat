@@ -1,6 +1,8 @@
 import { test, expect } from '@playwright/test';
 import {
   MOCK_REPLY_TEXT,
+  MOCK_ENDPOINTS,
+  enableArtifacts,
   NEW_CHAT_PATH,
   messagesView,
   selectMockEndpoint,
@@ -46,4 +48,22 @@ test('Markdown feedback survives reload and revises the last answer without cons
   await expect(input).toHaveValue('My next question');
   await page.reload();
   await expect(input).toHaveValue('My next question');
+});
+
+test('streams a corrected word and keeps code and links intact after reopening', async ({
+  page,
+}) => {
+  await page.goto(NEW_CHAT_PATH);
+  await selectMockEndpoint(page, MOCK_ENDPOINTS[0]);
+  await enableArtifacts(page);
+  await sendMessageAndWaitForCompletion(page, 'E2E_MIXED_SCRIPT_DRAFT');
+  const messages = messagesView(page);
+  const checkReply = async () => {
+    await expect(messages.getByText('Курица в духовке.', { exact: false })).toBeVisible();
+    await expect(messages.getByRole('link', { name: 'Рецепт' })).toHaveAttribute('href', '/recipe');
+    await expect(messages.locator('code').filter({ hasText: /^Куpица$/ })).toBeVisible();
+  };
+  await checkReply();
+  await page.reload();
+  await checkReply();
 });

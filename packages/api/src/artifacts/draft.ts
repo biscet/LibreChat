@@ -19,8 +19,8 @@ function closesFence(line: string, marker: string): boolean {
 }
 
 type Validation =
-  | { ok: true; body: string; start: number }
-  | { ok: false; line: number; issue: string };
+  | { ok: true; body: string; start: number; title: string }
+  | { ok: false; line: number; issue: string; unfenced?: { body: string; title: string } };
 
 export function checkDraft(draft: string): Validation {
   const rawLines = draft.split(/\r?\n/);
@@ -42,10 +42,11 @@ export function checkDraft(draft: string): Validation {
     (match): [string, string] => [match[1], match[2].trim()],
   );
   const attributes = new Map(entries);
+  const title = attributes.get('title');
   if (
     entries.length !== 3 ||
     !attributes.get('identifier') ||
-    !attributes.get('title') ||
+    !title ||
     !MARKDOWN_TYPES.has(attributes.get('type') ?? '')
   ) {
     return {
@@ -56,14 +57,18 @@ export function checkDraft(draft: string): Validation {
   }
 
   const outer = readFence(lines[1] ?? '');
+  const closeIndex = lines.length - 1;
   if (!outer) {
+    const closed = CLOSE_ARTIFACT.test(lines[closeIndex]);
     return {
+      unfenced: { title, body: lines.slice(1, closed ? closeIndex : lines.length).join('\n') },
       ok: false,
       line: 2,
-      issue: 'Wrap the entire Markdown body in a fence longer than any code fence inside it.',
+      issue:
+        'Wrap the entire Markdown body in a fence longer than any code fence inside it.' +
+        (closed ? '' : ' End the artifact with ::: on its own line.'),
     };
   }
-  const closeIndex = lines.length - 1;
   if (!CLOSE_ARTIFACT.test(lines[closeIndex])) {
     return { ok: false, line: lines.length, issue: 'End the artifact with ::: on its own line.' };
   }
@@ -103,5 +108,10 @@ export function checkDraft(draft: string): Validation {
   // Source offsets preserve the original fence, attributes and line endings on every edit.
   const headerStart = draft.indexOf(lines[0]);
   const start = draft.indexOf('\n', draft.indexOf('\n', headerStart) + 1) + 1;
-  return { ok: true, start, body: draft.slice(start, draft.lastIndexOf(lines[closeIndex - 1])) };
+  return {
+    ok: true,
+    title,
+    start,
+    body: draft.slice(start, draft.lastIndexOf(lines[closeIndex - 1])),
+  };
 }
