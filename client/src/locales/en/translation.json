@@ -2127,7 +2127,7 @@
   "com_ui_import_conversation_upload_error": "Error uploading file. Please try again.",
   "com_ui_importing": "Importing",
   "com_ui_improve_markdown": "Improve Markdown",
-  "com_ui_improve_markdown_prompt": "Improve the Markdown formatting of your last answer. Preserve its language, meaning, code and URLs.",
+  "com_ui_improve_markdown_prompt": "Improve the Markdown formatting of your last answer. Preserve its language, meaning, code and URLs. Return only the revised answer.",
   "com_ui_input": "Input",
   "com_ui_instructions": "Instructions",
   "com_ui_interrupt_steer": "Interrupt",

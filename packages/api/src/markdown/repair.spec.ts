@@ -29,7 +29,17 @@ describe('planRepair', () => {
     expect(plan?.prompt).toContain('L3 duplicate-h1 H1 (prev 2, next 3)');
     expect(plan?.apply('[2,2]')).toBe('# A\n## B\n## C\n## D');
     expect(plan?.apply('[3,2]')).toBe('# A\n## B\n### C\n## D');
+    expect(plan?.apply('3, 2')).toBe('# A\n## B\n### C\n## D');
     expect(plan?.apply('[4,2]')).toBeUndefined();
+  });
+
+  it('requires a single choice rather than both ends of a range', () => {
+    const source = '## Document\n\n#### Setup';
+    const plan = planRepair(source, validateMarkdown(source, 'docs'));
+    expect(plan?.prompt).toContain('ONE digit only');
+    expect(plan?.apply('3')).toBe('## Document\n\n### Setup');
+    expect(plan?.apply('[2, 3]')).toBeUndefined();
+    expect(plan?.apply('[3]')).toBe('## Document\n\n### Setup');
   });
 
   it('adds just the space without reformatting the heading body', () => {
@@ -98,6 +108,10 @@ describe('planRepair', () => {
       '["2",0]',
       '{"line":2}',
       '[2,0] OK',
+      '2,0,',
+      '2,0]',
+      '[2,0',
+      '2,0 prose',
       '```json\n[2,0]\n```',
     ]) {
       expect(plan?.apply(reply)).toBeUndefined();

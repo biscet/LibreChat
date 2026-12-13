@@ -118,7 +118,7 @@ function planMarkers(
       max = length;
     }
     edits.push({
-      hint: `L${start.line} ${code} H${length} (prev ${before}, next ${next}): ${min}-${max}`,
+      hint: `L${start.line} ${code} H${length} (prev ${before}, next ${next}): ${min === max ? min : min + ' to ' + max}`,
       offset,
       length,
       min,
@@ -133,14 +133,18 @@ function planMarkers(
       ? JSON.stringify(edits.map(({ min }) => min))
       : undefined,
     prompt: [
-      'Fix Markdown. Return only a JSON array of integers, one per issue in order.',
-      'Choose a heading level in range to fit its neighbors (0 = absent). Use 0 to close a fence.',
+      edits.length === 1
+        ? 'Fix Markdown. Choose the closest allowed level. Reply with ONE digit only.'
+        : `Fix Markdown. Choose the closest allowed level for each line. Return only ${edits.length} comma-separated digits, no brackets.`,
       ...edits.map((edit) => edit.hint),
     ].join('\n'),
     apply(reply) {
-      if (!/^\s*\[\s*[0-6](?:\s*,\s*[0-6]){0,3}\s*\]\s*$/.test(reply)) return;
-      const levels = reply.match(/\d/g)?.map(Number);
-      if (levels?.length !== edits.length) return;
+      const trimmed = reply.trim();
+      const values =
+        trimmed.startsWith('[') && trimmed.endsWith(']') ? trimmed.slice(1, -1).trim() : trimmed;
+      if (!/^[0-6](?:\s*,\s*[0-6]){0,3}$/.test(values)) return;
+      const levels = values.split(',').map(Number);
+      if (levels.length !== edits.length) return;
       let result = text;
       for (let i = edits.length - 1; i >= 0; i--) {
         const { offset, length, min, max, suffix } = edits[i];

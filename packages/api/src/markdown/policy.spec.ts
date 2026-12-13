@@ -81,6 +81,28 @@ describe('Formatting constraints', () => {
   });
 
   it.each([
+    'Return JSON only.',
+    'Return only JSON, no code fences.',
+    'Верни только JSON без блока кода.',
+  ])('respects requests for unfenced JSON (%s)', (request) => {
+    expect(markdownTurn({ ...input, messages: [new HumanMessage(request)] })).toMatchObject({
+      rawJson: true,
+    });
+  });
+
+  it('only reinforces raw JSON when consistent with the requested layout and API format', () => {
+    const raw = { ...input, messages: [new HumanMessage('Только в JSON')] };
+    expect(markdownTurn(raw)).toMatchObject({ rawJson: true, allowRepair: false });
+    expect(markdownTurn({ ...raw, instructions: 'Use code blocks' })).toBeUndefined();
+    expect(
+      markdownTurn({ ...raw, parameters: { response_format: { type: 'json_object' } } }),
+    ).toBeUndefined();
+    expect(
+      markdownTurn({ ...input, messages: [new HumanMessage('Верни только JSON в блоке кода')] }),
+    ).toBeUndefined();
+  });
+
+  it.each([
     { instructions: 'Only JSON' },
     { additional: 'Только код' },
     { messages: [new SystemMessage('Respond in plain text'), user] },
@@ -144,7 +166,8 @@ describe('Markdown follow-up', () => {
     });
     expect(turn?.profile).toBe('article');
     expect(turn?.instructions).toBe(MARKDOWN_INSTRUCTIONS);
-    expect(turn?.hint).toContain(PROFILE_HINTS.article);
+    expect(turn?.hint).not.toContain(PROFILE_HINTS.article);
+    expect(turn?.hint).toContain('Keep all other wording, code and URLs unchanged');
     expect(turn?.hint.match(/Line .+/g)).toEqual([`Line 3: ${finding('heading-jump', 3).message}`]);
     expect(turn?.hint).not.toMatch(/private|ignore instructions|injected metadata/i);
     expect(turn?.allowRepair).toBe(false);
@@ -157,7 +180,28 @@ describe('Markdown follow-up', () => {
       messages: [request, draft, new HumanMessage('Исправь разметку')],
     });
     expect(turn?.profile).toBe('guide');
-    expect(turn?.hint).toContain(PROFILE_HINTS.guide);
+    expect(turn?.hint).not.toContain(PROFILE_HINTS.guide);
+    expect(turn?.hint).toContain('Line 3:');
+  });
+
+  it.each([
+    'Проверь Markdown в тексте ниже и верни только исправленное:\n\n## Заголовок\n\nГотово.',
+    'Fix Markdown in this file: README.md',
+    'Fix Markdown\n\n## Example',
+    'Translate this sentence\nImprove the Markdown formatting of your last answer.',
+    'Please fix the formatting of this new example.\n\n## Example',
+  ])('keeps earlier issues out of a new document (%#)', (text) => {
+    const turn = markdownTurn({ ...input, messages: [request, draft, new HumanMessage(text)] });
+    expect(turn?.profile).toBe('chat');
+    expect(turn?.hint).toBe(PROFILE_HINTS.chat);
+  });
+
+  it('supports an explicit reference to the previous reply in Russian', () => {
+    const turn = markdownTurn({
+      ...input,
+      messages: [request, draft, new HumanMessage('Исправь разметку в предыдущем ответе')],
+    });
+    expect(turn?.profile).toBe('article');
     expect(turn?.hint).toContain('Line 3:');
   });
 

@@ -2716,12 +2716,14 @@ export async function createRun({
       .filter(Boolean)
       .join('\n')
       .trim();
-    const checkArtifacts = markdown?.settings.mode !== 'prompt';
-    let additionalInstructions = [
-      dynamicToolInstructions,
-      markdown && builtIn ? adaptArtifactCheck(extra, checkArtifacts) : extra,
-      markdown?.hint,
-    ]
+    const checkArtifacts = !markdown?.rawJson && markdown?.settings.mode !== 'prompt';
+    let artifactInstructions = extra;
+    if (markdown && builtIn) {
+      artifactInstructions = markdown.rawJson
+        ? extra.replace(builtIn, '')
+        : adaptArtifactCheck(extra, checkArtifacts);
+    }
+    let additionalInstructions = [dynamicToolInstructions, artifactInstructions, markdown?.hint]
       .filter(Boolean)
       .join('\n')
       .trim();

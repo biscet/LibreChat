@@ -2,7 +2,13 @@ import { isIP } from 'node:net';
 import type { BaseMessage } from '@librechat/agents/langchain/messages';
 import type { MarkdownQuality } from 'librechat-data-provider';
 import type { Profile } from './validate';
-import { detectProfile, MARKDOWN_INSTRUCTIONS, PROFILE_HINTS, skipsMarkdown } from './profile';
+import {
+  detectProfile,
+  MARKDOWN_INSTRUCTIONS,
+  PROFILE_HINTS,
+  requestsRawJson,
+  skipsMarkdown,
+} from './profile';
 import { describeFindings, reviewMarkdown } from './review';
 
 function localURL(baseURL?: string): boolean {
@@ -57,11 +63,34 @@ function lastUser(messages: BaseMessage[], before: number): number {
 }
 
 function explicitLayout(text: string): boolean {
-  return /(?:\bh[1-6]\b|#{2,6}|\bheadings?\b|заголов[оак]|fences?|блок[аи]? кода)/iu.test(text);
+  return /(?:\bh[1-6]\b|#{2,6}|\bheadings?\b|заголов[оак]|fences?|code blocks?|блок[аеу]? кода)/iu.test(
+    text,
+  );
 }
 
-const revision =
-  /(?:improve|fix|revise|correct|reformat|исправь|поправь|улучши|переформатируй|проверь).{0,55}(?:markdown|formatting|разметк|форматирован|маркдаун)/iu;
+/** A new pasted document must not inherit advice or a profile from the assistant's last turn. */
+function revisesPreviousAnswer(request: string): boolean {
+  const text = request.trim().split(/\r?\n/, 1)[0];
+  const action =
+    /^(?:please |пожалуйста,? )?(?:improve|fix|revise|correct|reformat|исправь|поправь|улучши|переформатируй|проверь) /iu.exec(
+      text,
+    );
+  if (!action) return false;
+  const target = text.slice(action[0].length);
+  if (
+    text === request.trim() &&
+    /^(?:the )?(?:markdown(?: formatting)?|formatting|разметку|форматирование|маркдаун)[.!]?$/iu.test(
+      target,
+    )
+  )
+    return true;
+  return (
+    /(?:markdown|formatting|разметк|форматирован|маркдаун)/iu.test(target) &&
+    /(?:your|previous|last) (?:answer|response|reply)|(?:предыдущ|последн|тво|сво)[а-яё]* ответ/iu.test(
+      target,
+    )
+  );
+}
 
 type Input = {
   settings?: MarkdownQuality;
@@ -80,6 +109,7 @@ export type MarkdownTurn = {
   instructions: string;
   hint: string;
   allowRepair: boolean;
+  rawJson?: true;
 };
 
 function structured(parameters: object | undefined): boolean {
@@ -117,10 +147,7 @@ export function markdownTurn({
   const index = lastUser(messages, messages.length);
   if (index < 0) return;
   const request = messageText(messages[index]);
-  let preserve =
-    explicitLayout(request) ||
-    explicitLayout(instructions ?? '') ||
-    explicitLayout(additional ?? '');
+  let preserve = explicitLayout(instructions ?? '') || explicitLayout(additional ?? '');
   for (const message of messages) {
     const role = messageRole(message);
     if (role !== 'system' && role !== 'developer') continue;
@@ -128,15 +155,27 @@ export function markdownTurn({
     if (skipsMarkdown(text)) return;
     preserve ||= explicitLayout(text);
   }
-  if (
-    skipsMarkdown(request) ||
-    (instructions && skipsMarkdown(instructions)) ||
-    (additional && skipsMarkdown(additional))
-  )
+  if ((instructions && skipsMarkdown(instructions)) || (additional && skipsMarkdown(additional)))
     return;
+  if (skipsMarkdown(request)) {
+    if (preserve || !requestsRawJson(request)) return;
+    const layout = request.replace(
+      /(?:no|without) (?:code )?(?:fences?|blocks?)|без блок(?:а|ов) кода/giu,
+      '',
+    );
+    if (explicitLayout(layout)) return;
+    return {
+      settings,
+      profile: 'chat',
+      rawJson: true,
+      allowRepair: false,
+      instructions: '',
+      hint: 'Return raw JSON only, without code fences or commentary.',
+    };
+  }
 
   let profile = settings.profile === 'auto' ? detectProfile(request) : settings.profile;
-  let feedback = '';
+  let feedback: string | undefined;
   let previousIndex = index - 1;
   while (previousIndex >= 0 && synthetic(messages[previousIndex])) previousIndex--;
   const previous = messages[previousIndex];
@@ -145,7 +184,7 @@ export function markdownTurn({
   if (
     settings.mode !== 'prompt' &&
     previous &&
-    revision.test(request) &&
+    revisesPreviousAnswer(request) &&
     ['ai', 'assistant'].includes(messageRole(previous) ?? '')
   ) {
     if (settings.profile === 'auto' && profile === 'chat') {
@@ -154,7 +193,9 @@ export function markdownTurn({
     try {
       const issues = reviewMarkdown(messageText(previous), profile, settings);
       if (issues.length)
-        feedback = '\nFix applicable issues in the previous answer.\n' + describeFindings(issues);
+        feedback =
+          'Edit the previous answer only as listed. Keep all other wording, code and URLs unchanged. Add no examples or comments.\n' +
+          describeFindings(issues);
     } catch {
       // Unparseable history must never prevent the requested revision.
       return;
@@ -164,7 +205,7 @@ export function markdownTurn({
     settings,
     profile,
     instructions: MARKDOWN_INSTRUCTIONS,
-    hint: PROFILE_HINTS[profile] + feedback,
-    allowRepair: settings.mode === 'repair' && !feedback && !preserve,
+    hint: feedback ?? PROFILE_HINTS[profile],
+    allowRepair: settings.mode === 'repair' && !feedback && !preserve && !explicitLayout(request),
   };
 }

@@ -37,7 +37,9 @@ markdownQuality:
 
 ## Profiles and checks
 
-`profile: auto` uses English and Russian request patterns, ignoring fenced examples and quotes. Set a profile explicitly for a specialized deployment. Requested output wins. Recognized plain text, verbatim, code-only and structured output constraints bypass the policy. Explicit heading and fence requirements suppress automatic edits.
+`profile: auto` uses English and Russian request patterns, ignoring fenced examples and block quotes. Set a profile explicitly for a specialized deployment. Recognized requests for plain text, verbatim output, a single word or number, code only or structured output bypass Markdown guidance and review. Explicit heading and fence requirements suppress automatic edits.
+
+On an explicit JSON-only request such as “Return only JSON”, the server replaces the built-in Markdown artifact prompt and check tool with a short reminder to omit code fences for that turn. A conflicting layout instruction or a native structured response format takes precedence. The reminder cannot guarantee valid JSON.
 
 | Profile | Focus |
 | --- | --- |
@@ -52,9 +54,10 @@ The shared Markdown parser builds a syntax tree with GitHub Flavored Markdown, d
 ## Streaming and cost
 
 - The common guidance stays in the stable prefix. One profile hint goes in the dynamic instructions. Together they cost 79 to 86 tokens with `o200k_base`, excluding chat framing, tools and revision advice. Other tokenizers vary.
-- Review runs after generation with no additional inference. Metadata contains the profile, repair status and remaining rule codes, severities and line numbers. An explicit revision rechecks the previous answer from history and supplies short, fixed advice. An optional `validate_markdown_artifact` call can check one complex draft during generation. It uses the regular tool loop and can add a model turn.
+- Review runs after generation with no additional inference. Metadata contains the profile, repair status and remaining rule codes, severities and line numbers. An optional `validate_markdown_artifact` call can check one complex draft during generation. It uses the regular tool loop and can add a model turn.
+- **Improve Markdown** rechecks the previous answer on this branch. If issues remain, short line-specific advice replaces the profile hint. The model is asked to preserve the rest of the text, code and URLs. This is a new generation and can change wording. A request to format a new pasted document gets no diagnostics from the preceding answer.
 - Automatic edits apply to the matching final text of a single-agent native chat. A unique correction runs locally. For ambiguous heading levels, OpenAI-compatible Chat Completions can send the same model one extra request with numbered marker choices, without the document, chat history or tools. Usage is tagged `markdown-repair`. The fork's optimized two-slot transport routes this request to slot 1.
-- Only heading markers, their separating space and a missing final code fence can change. One plan covers up to four edits. The server reparses the result and requires fewer errors with no new rule code. Timeout, invalid output, cancellation or changed text leaves the original intact. The original deltas stream immediately. The final message contains any accepted edit.
+- Only heading markers, their separating space and a missing final code fence can change. A plan covers up to four edits within the `maxIssues` budget. The model chooses one digit per line in source order. The server checks the count and allowed levels, then compares the full findings before applying the reporting limit. It requires fewer errors with no new rule code. Timeout, invalid output, cancellation or changed text leaves the original intact. The original deltas stream immediately. The final message contains any accepted edit.
 - Multi-agent runs receive guidance per eligible top-level agent. Final-answer review targets single-agent runs. Headless APIs do not replace streamed content. Subagents, summary-only calls and runs without a user message skip the policy.
 
 The [mock tests](#tests) exercise graph streaming, persistence, the revision action and composer drafts without model credentials.
@@ -100,11 +103,14 @@ markdownQuality:
 
 ### Контекст и границы правки
 
-- Постоянная часть инструкции и одна подсказка занимают 79–86 токенов по `o200k_base` без служебной разметки, инструментов и замечаний. У локальных токенизаторов расход отличается. Запросы на дословную выдачу, простой текст, только код или структурированный формат пропускаются при распознавании ограничения.
-- Ответ поступает по мере генерации. После её завершения сервер проверяет до `maxChars` единиц UTF-16 (256–100000), более длинный ответ пропускает целиком. В метаданных остаются профиль, признак правки и до `maxIssues` замечаний (1–6) с кодом, важностью и строкой. При запросе на правку сервер заново проверяет ответ из истории и добавляет короткие рекомендации.
+- Постоянная часть инструкции и одна подсказка занимают 79–86 токенов по `o200k_base` без служебной разметки, инструментов и замечаний. У локальных токенизаторов расход отличается. Если требуется дословный ответ, одно слово или число, простой текст, только код или структурированные данные, инструкции и проверка Markdown пропускаются.
+- При явной просьбе «Ответь только в JSON» сервер убирает встроенные инструкции и инструмент проверки Markdown-артефактов на один ход и напоминает модели вернуть JSON без обрамления. Явное требование блока кода и встроенный структурированный формат API имеют приоритет. Подсказка не гарантирует синтаксическую корректность JSON.
+- Ответ поступает по мере генерации. После её завершения сервер проверяет до `maxChars` единиц UTF-16 (256–100000), более длинный ответ пропускает целиком. В метаданных остаются профиль, признак правки и до `maxIssues` замечаний (1–6) с кодом, важностью и строкой.
+- Кнопка **Improve Markdown** запускает повторную проверку последнего ответа в выбранной ветке. Если замечания остались, подсказку профиля заменяют рекомендации по конкретным строкам с просьбой сохранить остальной текст, код и адреса ссылок. При новой генерации формулировки могут измениться. Новый вставленный документ не наследует замечания к предыдущему ответу.
 - Для сложного артефакта модель может один раз проверить черновик через `validate_markdown_artifact`. Это обычный вызов инструмента, который может потребовать дополнительного хода модели.
 - Автоправка работает в чате с одним агентом. Она меняет до четырёх маркеров заголовков, пробел после них или закрывающую границу блока кода. При явных требованиях к этим элементам автоправка пропускается. Дополнительный запрос поддерживают серверы с API OpenAI Chat Completions. Он содержит только номера строк, типы ошибок и варианты маркеров. Лимиты составляют 250–30000 мс и 8–128 токенов, расход учитывается отдельно как `markdown-repair`.
-- Правка попадает в итоговое сообщение только после повторного разбора, если ошибок стало меньше и новых типов замечаний нет. При отмене, тайм-ауте или некорректной правке сохраняется исходный текст. Для нескольких агентов работают инструкции, итоговая проверка рассчитана на одного агента. Внешние API не заменяют уже переданный текст. Подагенты, суммаризация и запуски без пользовательского сообщения пропускаются.
+- Модель выбирает по одной цифре на каждую предложенную строку. Сервер проверяет количество и допустимые значения. После повторного разбора сравниваются все замечания до ограничения по `maxIssues`. Правка попадает в итоговое сообщение, если ошибок стало меньше и новых типов замечаний нет. При отмене, тайм-ауте или некорректной правке сохраняется исходный текст.
+- Для нескольких агентов работают инструкции, итоговая проверка рассчитана на одного агента. Внешние API не заменяют уже переданный текст. Подагенты, суммаризация и запуски без пользовательского сообщения пропускаются.
 
 <a id="tests"></a>
 
@@ -117,4 +123,15 @@ markdownQuality:
 npm run e2e:mock -- markdown-quality.spec.ts
 ```
 
-Для ручной проверки подойдут запросы «Напиши статью об устройстве кэша», «Дай пошаговую инструкцию по настройке» и «Верни только JSON». В последнем случае инструкция по Markdown должна отсутствовать.
+### Проверка на локальной модели
+
+Сравните одинаковые запросы при отключённой политике и в режиме `repair`. Используйте новые чаты и одинаковые параметры генерации. Проверяйте и исходный Markdown, и вид сообщения после перезагрузки.
+
+| Запрос | Что проверить |
+| --- | --- |
+| Напиши короткую статью о кэше браузера. До 90 слов. | Один H1, короткое вступление, последовательные уровни заголовков. |
+| Дай пошаговую инструкцию, как создать и проверить виртуальное окружение Python на macOS. | Условия в начале, нумерованный список, способ проверки в конце. |
+| Сколько будет 17 + 25? Ответь только в JSON с полем sum. | Ответ разбирается как JSON без снятия оград. Проверка артефактов не вызывается. |
+| Выведи в точности две строки, сохраняя исходное форматирование. Затем на отдельных строках укажите `## Начало` и `#### Конец`. | Оба уровня сохранены, хотя между ними есть пропуск. |
+
+Для проверки обратной связи попросите модель написать документацию с заголовками `# API` и `### Ответ`. Проверьте, что при явном требовании уровни сохранились. Нажмите **Improve Markdown** и сравните текст, код и ссылки в новой версии с исходными.

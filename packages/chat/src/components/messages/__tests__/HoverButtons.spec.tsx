@@ -131,7 +131,7 @@ describe('Markdown review', () => {
     expect(ask).toHaveBeenCalledTimes(1);
     expect(ask).toHaveBeenCalledWith(
       {
-        text: 'Improve the Markdown formatting of your last answer. Preserve its language, meaning, code and URLs.',
+        text: 'Improve the Markdown formatting of your last answer. Preserve its language, meaning, code and URLs. Return only the revised answer.',
         parentMessageId: message.messageId,
       },
       { overrideFiles: [], overrideManualSkills: [], overrideQuotes: [], overrideReasoning: null },

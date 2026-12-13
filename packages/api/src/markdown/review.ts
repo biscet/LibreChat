@@ -31,8 +31,11 @@ export function reviewMarkdown(
   text: string,
   profile: Profile,
   settings: MarkdownQuality,
+  scope: 'feedback' | 'comparison' = 'feedback',
 ): Finding[] {
   if (text.length > settings.maxChars || !text.trim()) return [];
+  // An existing issue below the feedback cutoff can surface after fixing another one.
+  const maxIssues = scope === 'comparison' ? Infinity : settings.maxIssues;
   const tree = parseMessageMarkdown(text);
   const documents: Finding[] = [];
   let hasArtifact = false;
@@ -42,16 +45,11 @@ export function reviewMarkdown(
     if (!MARKDOWN_TYPES.has(node.attributes?.type ?? '')) continue;
     const { start, end } = node.position;
     const draft = text.slice(start.offset, end.offset);
-    for (const issue of reviewArtifact(draft, profile, settings.maxIssues)) {
+    for (const issue of reviewArtifact(draft, profile, maxIssues)) {
       documents.push({ ...issue, line: issue.line + start.line - 1 });
     }
   }
-  const issues = validateMarkdownTree(
-    text,
-    hasArtifact ? 'chat' : profile,
-    tree,
-    settings.maxIssues,
-  );
+  const issues = validateMarkdownTree(text, hasArtifact ? 'chat' : profile, tree, maxIssues);
   if (!documents.length) return issues;
-  return prioritizeFindings(documents.concat(issues), settings.maxIssues);
+  return prioritizeFindings(documents.concat(issues), maxIssues);
 }

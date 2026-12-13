@@ -1,4 +1,6 @@
-import { markdownQualitySchema } from 'librechat-data-provider';
+import { AIMessage } from '@librechat/agents/langchain/messages';
+import { ContentTypes, markdownQualitySchema } from 'librechat-data-provider';
+import { bindMarkdownMonitor, finishMarkdownReview, monitorMarkdown } from './runtime';
 import { createMarkdownArtifactTool } from '~/artifacts/markdown';
 import { reviewArtifact, reviewMarkdown } from './review';
 import { planRepair } from './repair';
@@ -7,6 +9,65 @@ import { finding } from './rules';
 const settings = markdownQualitySchema.parse({ mode: 'repair' });
 const opening = ':::artifact{title="Личный план" identifier="draft" type="text/markdown"}';
 const wrap = (body: string) => [opening, '````markdown', body, '````', ':::'].join('\n');
+
+describe('Repair with a one-issue feedback budget', () => {
+  async function repair(text: string, profile: 'docs' | 'article' = 'docs') {
+    const monitor = monitorMarkdown({
+      settings: { ...settings, maxIssues: 1 },
+      profile,
+      allowRepair: true,
+      instructions: '',
+      hint: '',
+    });
+    const run = {};
+    const signal = new AbortController().signal;
+    bindMarkdownMonitor(run, monitor);
+    await monitor.hook(
+      {
+        hook_event_name: 'Stop',
+        runId: 'review',
+        messages: [new AIMessage(text)],
+        stopHookActive: false,
+        continuationCount: 0,
+        continuationBudgetRemaining: 1,
+      },
+      signal,
+    );
+    const part = { type: ContentTypes.TEXT as const, text };
+    const metadata = await finishMarkdownReview(run, [part], signal, jest.fn());
+    return { text: part.text, ...metadata?.markdownQuality };
+  }
+
+  it.each([false, true])(
+    'accepts a fix that reveals a previous warning (artifact=%s)',
+    async (artifact) => {
+      const draft = '# Plan\n### Setup\n\n![](logo.png) [here](/docs)';
+      const source = artifact ? wrap(draft) : draft;
+      expect(await repair(source)).toMatchObject({
+        text: source.replace('###', '##'),
+        repaired: true,
+        issues: [{ code: 'image-alt', line: artifact ? 6 : 4 }],
+      });
+    },
+  );
+
+  it('limits the plan as well as metadata even when several errors are fixable', async () => {
+    expect(await repair('# Plan\n### Setup\n\n##Usage\n\n![](logo.png)')).toMatchObject({
+      text: '# Plan\n## Setup\n\n##Usage\n\n![](logo.png)',
+      repaired: true,
+      issues: [{ code: 'heading-space', line: 4 }],
+    });
+  });
+
+  it('rejects a new article-intro warning hidden behind the existing article-title warning', async () => {
+    const draft = '# Title\n\n##Details';
+    expect(await repair(draft, 'article')).toMatchObject({
+      text: draft,
+      repaired: false,
+      issues: [{ code: 'heading-space', line: 3 }],
+    });
+  });
+});
 
 describe('Review and repair of Markdown documents in chat', () => {
   it('maps findings to the response and edits only the chosen marker inside a CRLF draft', () => {

@@ -44,9 +44,15 @@ export function monitorMarkdown(turn: MarkdownTurn, client?: OpenAIClientOptions
       )
         return {};
       const source = messageText(last);
+      const current = input.stopHookActive ? { ...turn, allowRepair: false } : turn;
       let issues: Finding[];
       try {
-        issues = reviewMarkdown(source, profile, settings);
+        issues = reviewMarkdown(
+          source,
+          profile,
+          settings,
+          current.allowRepair ? 'comparison' : 'feedback',
+        );
       } catch {
         logger.debug('[markdown] Skipping unparseable response');
         return {};
@@ -54,12 +60,12 @@ export function monitorMarkdown(turn: MarkdownTurn, client?: OpenAIClientOptions
       if (issues.length) {
         logger.debug('[markdown] Completed review', {
           profile,
-          codes: issues.map((issue) => issue.code),
+          codes: issues.slice(0, settings.maxIssues).map((issue) => issue.code),
         });
         monitor.latest = {
           source,
           issues,
-          turn: input.stopHookActive ? { ...turn, allowRepair: false } : turn,
+          turn: current,
           client,
         };
       }
@@ -86,7 +92,9 @@ function summary(review: Review, issues: Finding[], repaired: boolean): Markdown
     markdownQuality: {
       profile: review.turn.profile,
       repaired,
-      issues: issues.map(({ code, line, severity }) => ({ code, line, severity })),
+      issues: issues
+        .slice(0, review.turn.settings.maxIssues)
+        .map(({ code, line, severity }) => ({ code, line, severity })),
     },
   };
 }
@@ -112,7 +120,7 @@ export async function finishMarkdownReview(
   if (!turn.allowRepair) return original;
 
   try {
-    const plan = planRepair(source, issues);
+    const plan = planRepair(source, issues.slice(0, settings.maxIssues));
     if (!plan) return original;
     let reply = plan.definite;
     if (!reply && client) {
@@ -126,12 +134,13 @@ export async function finishMarkdownReview(
       part.text !== source
     )
       return original;
-    const remaining = reviewMarkdown(candidate, profile, settings);
+    const remaining = reviewMarkdown(candidate, profile, settings, 'comparison');
     const fewerErrors =
       remaining.filter((issue) => issue.severity === 'error').length <
       issues.filter((issue) => issue.severity === 'error').length;
-    if (!fewerErrors || remaining.some((item) => !issues.some((prev) => prev.code === item.code)))
-      return original;
+    if (!fewerErrors) return original;
+    const previousCodes = new Set(issues.map((issue) => issue.code));
+    if (remaining.some((issue) => !previousCodes.has(issue.code))) return original;
     part.text = candidate;
     return summary(review, remaining, true);
   } catch {

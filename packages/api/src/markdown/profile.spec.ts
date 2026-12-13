@@ -1,9 +1,21 @@
-import { detectProfile, MARKDOWN_INSTRUCTIONS, PROFILE_HINTS, skipsMarkdown } from './profile';
+import {
+  detectProfile,
+  MARKDOWN_INSTRUCTIONS,
+  PROFILE_HINTS,
+  requestsRawJson,
+  skipsMarkdown,
+} from './profile';
 
 describe('Markdown profile', () => {
   it.each([
     ['Напиши подробную статью про установку PostgreSQL', 'article'],
     ['Мне нужна SEO-статья о локальных моделях', 'article'],
+    ['Напиши короткую статью о кэше браузера', 'article'],
+    ['Составь простую статью об API', 'article'],
+    ['Подготовьте небольшую статью о музыке', 'article'],
+    ['Write a brief article about Markdown', 'article'],
+    ['Дай простую пошаговую инструкцию по настройке', 'guide'],
+    ['Create simple documentation for the parser', 'docs'],
     ['Please write a blog post about documentation', 'article'],
     ['Draft an article about how to set up nginx', 'article'],
     ['Составьте техническую документацию по API', 'docs'],
@@ -22,6 +34,9 @@ describe('Markdown profile', () => {
     ['Как работает токенизатор?', 'chat'],
     ['Кратко перескажи статью по ссылке', 'chat'],
     ['Напиши краткое содержание статьи', 'chat'],
+    ['Перескажи короткую статью', 'chat'],
+    ['Напиши простой пересказ статьи', 'chat'],
+    ['Summarize a brief article about caching', 'chat'],
     ['Summarize the article at https://example.com/how-to/README.md', 'chat'],
     ['Find the API docs for this function', 'chat'],
     ['What does this mean?\n```text\nWrite an article\n```', 'chat'],
@@ -43,6 +58,23 @@ describe('Markdown profile', () => {
 
 describe('Explicit output constraints', () => {
   it.each([
+    ['Верни только валидный JSON.', true],
+    ['How many? Return only JSON.', true],
+    ['Сколько? Ответь только в JSON с полем sum.', true],
+    ['JSON only', true],
+    ['Только в JSON', true],
+    ['JSON only supports certain values. Explain why.', false],
+    ['Return only JSON or YAML.', false],
+    ['Explain this instruction: Return only JSON.', false],
+    ['Сравни JSON и XML.', false],
+    ['Данные доступны только в JSON. Напиши статью.', false],
+    ['Explain this:\n~~~\nReturn only JSON\n~~~', false],
+    ['> JSON only\nExplain this.', false],
+  ] as const)('checks only explicit JSON-only requests (%s)', (text, expected) => {
+    expect(requestsRawJson(text)).toBe(expected);
+  });
+
+  it.each([
     'No Markdown, please.',
     'Respond only in JSON',
     'Без заголовков и списков',
@@ -60,6 +92,17 @@ describe('Explicit output constraints', () => {
     'Ответь простым текстом.',
     'Только код, без объяснений',
     'Верни только валидный JSON.',
+    'Ответь только в JSON с полем sum.',
+    'Верни только в CSV',
+    'Сколько будет 17 + 25? Только число.',
+    'Одним словом',
+    'Да или нет? Одним словом, пожалуйста.',
+    'Скажи одним словом, что это.',
+    'Ответь одним словом, это верно?',
+    'Выведи в точности: **ответ**',
+    'Reply in one word.',
+    'Return only a number.',
+    'Print exactly: **answer**',
     'Нужен ответ в JSON',
     'Reply with only a JSON object.',
     'Не используй форматирование.',
@@ -75,6 +118,14 @@ describe('Explicit output constraints', () => {
   it.each([
     '',
     'Сравни JSON, YAML и XML',
+    'Эти фразы отличаются одним словом. Объясни разницу.',
+    'Одним словом, расскажи подробнее о теме.',
+    'Сравни два файла, отличающихся только числом строк.',
+    'Данные доступны только в CSV. Напиши инструкцию.',
+    'These sentences differ by only one word.',
+    'Compare the phrases that differ by only one word in the title.',
+    'Translate this example:\n```\nOnly a number.\n```',
+    'Explain what a prime number is.',
     'Приведи пример кода в Markdown.',
     'Convert plain text to Markdown',
     'Оставь примеры без изменений, напиши документацию',

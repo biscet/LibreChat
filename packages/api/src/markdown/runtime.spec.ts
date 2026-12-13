@@ -26,6 +26,8 @@ async function generate({
   correction = '[2]',
   request = 'Write documentation',
   previous,
+  modelKwargs,
+  reasoning,
   streaming = true,
   abort = false,
   failure,
@@ -38,6 +40,8 @@ async function generate({
   correction?: string;
   request?: string;
   previous?: string;
+  modelKwargs?: Record<string, unknown>;
+  reasoning?: { effort: 'none' };
   streaming?: boolean;
   abort?: boolean;
   failure?: 'timeout' | 'provider';
@@ -120,6 +124,8 @@ async function generate({
       apiKey: 'fixture',
       model: 'fixture',
       configuration: { baseURL, fetch: network },
+      modelKwargs,
+      reasoning,
       temperature: null,
       maxContextTokens: null,
       max_context_tokens: null,
@@ -203,6 +209,53 @@ describe('Markdown from the real agent graph through native chat finalization', 
     expect(usage.mock.calls[0][2]()).toMatchObject({ completionText: '[2]' });
   });
 
+  it.each([
+    [
+      { chat_template_kwargs: { enable_thinking: false, other: 'ignored' } },
+      { chat_template_kwargs: { enable_thinking: false } },
+    ],
+    [{ reasoning_effort: 'none' }, { reasoning_effort: 'none' }],
+    [{ reasoning: { enabled: false } }, { reasoning: { enabled: false } }],
+  ])(
+    'preserves explicit thinking opt-outs on the marker call (%#)',
+    async (modelKwargs, expected) => {
+      const { requests, metadata, parts } = await generate({
+        mode: 'repair',
+        modelKwargs,
+        correction: '3',
+      });
+      expect(requests[1]).toMatchObject(expected);
+      expect(JSON.stringify(requests[1])).not.toContain('ignored');
+      expect(metadata?.markdownQuality.repaired).toBe(true);
+      expect(parts).toMatchObject([{ text: draft.replace('####', '###') }]);
+    },
+  );
+
+  it('keeps the same scalar effort on the foreground and marker requests', async () => {
+    const { requests } = await generate({ mode: 'repair', reasoning: { effort: 'none' } });
+    expect(requests).toHaveLength(2);
+    for (const body of requests) {
+      expect(body).toMatchObject({ reasoning_effort: 'none' });
+      expect(body).not.toHaveProperty('reasoning');
+    }
+  });
+
+  it('reinforces raw JSON without attaching Markdown or artifact instructions', async () => {
+    const { requests, metadata } = await generate({
+      request: 'Сколько будет 17 + 25? Ответь только в JSON с полем sum.',
+      mode: 'repair',
+      artifacts: ArtifactModes.DEFAULT,
+      source: '{"sum":42}',
+    });
+    expect(requests).toHaveLength(1);
+    const prompt = JSON.stringify(requests[0]);
+    expect(prompt).not.toContain('validate_markdown_artifact');
+    expect(prompt).not.toContain('# Artifacts');
+    expect(prompt).not.toContain(MARKDOWN_INSTRUCTIONS);
+    expect(prompt).toContain('Return raw JSON only');
+    expect(metadata).toBeUndefined();
+  });
+
   it('keeps prompt-only runs free of an artifact tool and feedback', async () => {
     const { metadata, requests } = await generate({
       mode: 'prompt',
@@ -219,12 +272,13 @@ describe('Markdown from the real agent graph through native chat finalization', 
       mode: 'repair',
       previous: draft,
       request:
-        'Improve the Markdown formatting of your last answer. Preserve its language, meaning, code and URLs.',
+        'Improve the Markdown formatting of your last answer. Preserve its language, meaning, code and URLs. Return only the revised answer.',
       source: draft.replace('####', '###'),
     });
     expect(requests).toHaveLength(1);
     const prompt = JSON.stringify(requests[0].messages);
-    expect(prompt).toContain(PROFILE_HINTS.docs);
+    expect(prompt).not.toContain(PROFILE_HINTS.docs);
+    expect(prompt).toContain('Edit the previous answer only as listed');
     expect(prompt).toContain('Line 3: Use the next heading level');
     expect(prompt.match(/Private title/g)).toHaveLength(1);
     expect(metadata).toBeUndefined();
