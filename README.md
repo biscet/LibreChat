@@ -6,11 +6,9 @@
 
 This fork of LibreChat adds context accounting for OpenAI-compatible servers, optional scheduling for two-slot inference, and first-turn web search through MCP. It includes an expanded Russian translation. Bring your own models, endpoints and LibreChat configuration.
 
-## What the fork adds
+## What's new in v0.8.11
 
-### What’s new in v0.8.11
-
-| Feature | Behavior |
+| Change | How it works |
 | --- | --- |
 | [Markdown profiles](docs/markdown-quality.md) | Enable `markdownQuality` in `librechat.yaml` to tailor formatting to chats, documentation, articles, guides and artifacts. With `profile: auto`, LibreChat selects a profile from the request in English or Russian. Use `prompt` mode for guidance alone. |
 | Line-by-line feedback | After streaming, `feedback` checks heading levels, code fences, lists, tables, link labels and image descriptions. It saves the findings with the answer so they remain available after reload. |
@@ -19,6 +17,8 @@ This fork of LibreChat adds context accounting for OpenAI-compatible servers, op
 | Explicit output formats | For a JSON-only request, LibreChat asks for raw JSON and omits the built-in artifact check for that turn. Requests for verbatim text or code only skip Markdown guidance and review. |
 | Mixed scripts in a word | The built-in artifact tool flags unexpected letters in text, titles and captions, such as a Greek `κ` in `chicκen`. It allows common combinations such as kanji and kana. With `feedback` or `repair`, the model can check a Markdown artifact once for both formatting and mixed scripts. |
 | Word corrections in drafts | With the standard artifact tool, the model can check long replies using `format="prose"` and send just the corrected words for unambiguous matches. LibreChat preserves code and URLs and asks for confirmation if a replacement may have lost a letter or gained a stray capital. |
+
+## What the fork adds
 
 ### Reuse of the prompt prefix (KV cache)
 
@@ -46,12 +46,14 @@ This fork of LibreChat adds context accounting for OpenAI-compatible servers, op
 | Search before the first answer | With `mcpFirstQuery.presearch.enabled` and web search switched on in a new chat, LibreChat can issue a visible search call before the first model response on Chat Completions. Supply additional tool arguments through `presearch.extraArgs`. The usual executor handles filtering and cancellation. The selected preset skips this step for a standalone greeting or an explicit final request to skip search. Subagents, summaries and resumed runs keep their normal behavior. |
 | Load tool schemas on demand | With deferred tools enabled, `THUNDER_DEFER_MCP_SERVERS` lists the MCP servers whose schemas can stay out of the initial prompt until needed. This and the greeting rule apply to the preset selected by `THUNDER_QWEN_PRESET` on the configured model and endpoint. Explicit per-tool settings take precedence. |
 
-### Markdown artifacts
+### Markdown and artifacts
 
 | Feature | Behavior |
 | --- | --- |
 | Markdown preview over LAN HTTP | The browser renders Markdown directly. Saved artifacts without an outer code fence retain their headings, links and images. |
 | Draft validation before the final answer | The built-in artifact prompt asks the model to run `validate_markdown_artifact` on its draft. The tool reports the line and format issue so the model can revise and recheck the draft before sending it. |
+| [Answer formatting](docs/markdown-quality.md) | Set a `markdownQuality` profile for selected models and endpoints. Use `prompt` for guidance, `feedback` to review completed answers or `repair` to also fix headings and code fences. **Improve Markdown** requests a new answer on the current branch. |
+| Word checks in drafts | The tool checks visible text, including titles and captions. In standard mode the model can send a revision number and a list of replacements. Repeated words and ambiguous markup require a full draft. In `feedback` and `repair` modes the tool returns artifact advice in a single pass. |
 
 ### Diagnostics, interface and deployment
 
